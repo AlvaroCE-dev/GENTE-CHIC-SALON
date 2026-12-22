@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="es-PE">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Gente Chic Salón</title>
+<meta name="description" content="Anota cada servicio y gasto del salón, con o sin internet.">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="only light">
+<meta name="theme-color" content="#FFFFFF">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gente Chic">
+<style>
+@font-face { font-family: Nunito; src: url(nunito.woff2) format("woff2"); font-weight: 200 1000; font-display: swap; }
+:root {
+  --fucsia: #D0147B; --fucsia-claro: #FDE4F1; --cabello: #1B1220; --pizarra: #2F4254; --niebla: #EAEEF3; --tenue: #54606E;
+  --fuerte: #9A0E5B; --bien: #1B7547; --bien-claro: #DDF3E6; --aviso: #FFE3A1; --mal: #A3201A; --azul: #33577B;
+  --mecha: linear-gradient(100deg, #D6167F 0%, #A9126A 38%, #3A1A33 74%, #1B1220 100%);
+  --sale: cubic-bezier(.23, 1, .32, 1); --desliza: cubic-bezier(.32, .72, 0, 1);
+}
+/* Dónde está: servicios en fucsia, gastos en azul, mi día en negro */
+#marco[data-tema=gasto] #app { --fucsia: #33577B; --fucsia-claro: #E1EAF3; --fuerte: #27456A; --mecha: linear-gradient(100deg, #4576A5, #33577B 45%, #1E3550); }
+#marco[data-tema=dia] #app { --fucsia: #1B1220; --fucsia-claro: #EAEEF3; --fuerte: #1B1220; }
+* { box-sizing: border-box; margin: 0; }
+html { background: #fff; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+body { font: 700 18px/1.3 Nunito, system-ui, sans-serif; color: var(--cabello); background: #fff; overflow-x: clip; }
+#marco { position: relative; max-width: 460px; min-height: 100vh; min-height: 100dvh; margin: 0 auto; background: #fff; overflow-x: clip; }
+#app { position: relative; z-index: 1; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; gap: 14px;
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 18px calc(18px + env(safe-area-inset-bottom, 0px)); }
+#app:focus { outline: none; }
+@media (min-width: 480px) { html, body { background: var(--niebla); } }
+h1 { font-size: 31px; font-weight: 900; line-height: 1.12; text-wrap: balance; overflow-wrap: anywhere; letter-spacing: -.3px; }
+h2 { font-size: 20px; font-weight: 800; }
+.tenue { color: var(--tenue); }
+.centro { text-align: center; }
+.resto { flex: 1; }
+.oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: transform .14s var(--sale); }
+button:active:not(:disabled) { transform: scale(.96); }
+:focus-visible { outline: 4px solid var(--pizarra); outline-offset: 3px; }
+
+/* La cabellera del logo: una sola, detrás de todas las pantallas. Solo se mueve con transform. */
+#melenas { position: absolute; inset: 0; overflow: hidden; overflow: clip; pointer-events: none; }
+.melena { opacity: 0; visibility: hidden; transition: opacity .26s ease, visibility 0s .26s; }
+#marco[data-tema=servicio] .melena.servicio, #marco[data-tema=gasto] .melena.gasto, #marco[data-tema=dia] .melena.dia { opacity: 1; visibility: visible; transition: opacity .26s ease; }
+.melena svg { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: visible; }
+
+/* botones */
+.principal, .segundo { width: 100%; border-radius: 999px; padding: 12px 20px; }
+.principal { min-height: 70px; background: var(--fucsia); color: #fff; font-size: 23px; font-weight: 800; }
+.principal.enorme { min-height: 94px; font-size: min(28px, 7.5vw); display: flex; align-items: center; justify-content: center; gap: 14px; }
+.principal:disabled { background: var(--niebla); color: var(--tenue); cursor: default; }
+.segundo { min-height: 60px; background: var(--niebla); font-size: 19px; }
+.segundo.mal { background: #FBE6E4; color: var(--mal); }
+.dos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cobro { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cobro button { min-height: 74px; display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 38px; padding: 6px 12px; background: var(--fucsia); color: #fff; font-size: 22px; font-weight: 800; }
+.cobro button + button { background: var(--cabello); }
+.cobro svg { flex: none; width: 34px; height: 34px; --ac: currentColor; --bg: transparent; }
+
+/* tres opciones: el dibujo va arriba para que quepan */
+.cobro.tres { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.cobro.tres button { flex-direction: column; gap: 1px; min-height: 80px; border-radius: 30px; padding: 6px 4px; font-size: 17px; line-height: 1.05; }
+.cobro.tres svg { width: 30px; height: 30px; }
+.cobro.tres button:last-child { background: #E1EAF3; color: #27456A; }
+
+/* portada: el cabello guarda el total */
+.arriba { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 60px; }
+.marca { display: block; flex: none; width: 150px; height: auto; }
+.portada { position: relative; margin: -8px -18px 0; aspect-ratio: 390 / 236; color: #fff; }
+.portada > div { position: absolute; left: 20px; top: 31%; }
+.portada .hecho { font-size: 23px; } 
+.portada h1 { font-size: 20px; font-weight: 800; letter-spacing: 0; display: flex; align-items: center; gap: 8px; }
+.portada .total { font-size: clamp(40px, 12.4vw, 54px); }
+.total { font-size: 48px; font-weight: 900; line-height: 1.08; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+.estado { display: inline-flex; align-items: center; gap: 7px; min-height: 48px; padding: 6px 15px; border-radius: 24px; font-size: 16px; line-height: 1.15; text-align: left; background: var(--niebla); }
+.estado.ok { background: var(--bien-claro); color: var(--bien); }
+.estado.espera { background: var(--aviso); }
+
+/* encabezado sobre la cabellera */
+.tope { display: grid; gap: 8px; color: #fff; margin-bottom: clamp(38px, 12.5vw, 56px); }
+.tope .tenue { color: rgb(255 255 255 / .88); }
+.tope :focus-visible { outline-color: #fff; }
+.cabeza { display: flex; align-items: center; gap: 12px; min-height: 54px; }
+.volver { flex: none; width: 54px; height: 54px; border-radius: 50%; background: rgb(255 255 255 / .2); display: grid; place-items: center; }
+.mechon { flex: 1; min-width: 40px; height: 24px; overflow: visible; }
+.elegido { display: flex; align-items: center; gap: 9px; min-width: 0; line-height: 1.1; }
+.elegido i { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 21px; font-weight: 900; overflow: hidden; transform-origin: 0 0; }
+.elegido i svg { width: 64%; height: 64%; } .elegido i.jefa svg { width: 100%; height: 100%; } .elegido i + i { margin-left: -20px; box-shadow: 0 0 0 3px #A9126A; }
+.elegido span { min-width: 0; overflow-wrap: anywhere; } .elegido small { display: block; font-size: 16px; font-weight: 600; }
+.tope .caja { text-align: left; }
+
+/* burbujas */
+.burbujas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 4px; }
+.burbuja { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 0; font-size: 16.5px; font-weight: 800; line-height: 1.1; }
+.burbuja.larga { font-size: 14.5px; }
+.burbuja i { display: grid; place-items: center; width: clamp(74px, 23vw, 96px); aspect-ratio: 1; border-radius: 50%; font-style: normal; }
+.burbuja i svg { width: 62%; height: 62%; overflow: visible; }
+.burbuja small { font-size: 16px; font-weight: 700; color: var(--fucsia); margin-top: -3px; }
+.piel { background: var(--fucsia-claro); color: var(--cabello); --bg: #FDE4F1; --ac: #D0147B; }
+.corte { background: var(--cabello); color: #fff; --bg: #1B1220; --ac: #FF5CB3; }
+.pelo { background: var(--niebla); color: var(--pizarra); --bg: #EAEEF3; --ac: #D0147B; }
+.gris { background: #E1EAF3; color: #33577B; --bg: #E1EAF3; --ac: #6FA0CC; }
+.jefa { background: linear-gradient(100deg, #D6167F, #A9126A 38%, #3A1A33 74%, #1B1220); }
+.gente { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px 6px; }
+.gente .burbuja { width: 100px; font-size: 18px; overflow-wrap: anywhere; }
+.gente .burbuja i { width: 92px; font-size: 38px; font-weight: 900; }
+.gente .yo { width: 100%; font-size: 25px; }
+.gente .yo i { width: clamp(108px, 18vh, 144px); overflow: hidden; }
+.gente .yo i svg { width: 100%; height: 100%; }
+.dosg { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.dosg .burbuja { font-size: 20px; } .dosg .burbuja i { width: clamp(112px, 34vw, 146px); }
+.dosg b { font-size: 34px; font-weight: 900; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+
+/* barra de abajo: una sola, la marca se desliza */
+#marco[data-nav] #app { padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px)); }
+#barra { position: fixed; z-index: 2; left: 50%; bottom: 0; width: min(100%, 460px); margin-left: max(-50vw, -230px); display: grid; grid-template-columns: repeat(3, 1fr);
+  padding: 8px 14px calc(10px + env(safe-area-inset-bottom, 0px)); background: #fff; box-shadow: 0 -10px 24px rgb(27 18 32 / .08); border-radius: 30px 30px 0 0; transform: translateY(115%); visibility: hidden; transition: transform .24s var(--sale), visibility 0s .24s; }
+#marco[data-nav] #barra { transform: none; visibility: visible; transition: transform .28s var(--sale); }
+#barra button { position: relative; display: grid; justify-items: center; gap: 2px; padding: 0; font-size: 15px; color: var(--tenue); }
+#barra i { display: grid; place-items: center; width: 74px; height: 42px; transition: color .18s ease; }
+#barra svg { width: 30px; height: 30px; --ac: currentColor; --bg: transparent; }
+#barra [aria-current] { color: var(--c); font-weight: 900; } #barra [aria-current] i { color: #fff; }
+#marca { position: absolute; left: 14px; top: 8px; width: calc((100% - 28px) / 3); display: grid; justify-items: center; transition: transform .3s var(--desliza); }
+#marca b { width: 74px; height: 42px; border-radius: 21px; transition: background-color .24s ease; }
+
+/* reparto y semana */
+.reparto { display: flex; gap: 4px; height: 36px; transform-origin: 0 50%; }
+.reparto span { min-width: 12px; border-radius: 10px; } .reparto span:first-child { border-radius: 24px 10px 10px 24px; } .reparto span:last-child { border-radius: 10px 24px 24px 10px; } .reparto span:only-child { border-radius: 24px; }
+.partes { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 8px; margin-top: 10px; }
+.partes span { font-size: 16px; color: var(--tenue); } .partes b { display: block; font-size: 21px; font-weight: 900; color: var(--c); font-variant-numeric: tabular-nums; }
+.partes span::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 50%; background: var(--c); }
+.semana { display: grid; grid-template-columns: repeat(7, 1fr); border-top: 10px solid var(--cabello); border-radius: 8px 8px 0 0; }
+.semana button { display: grid; grid-template-rows: 104px auto auto; justify-items: center; padding: 0 0 4px; font-size: 15px; font-weight: 800; line-height: 1.2; }
+.semana svg { width: 32px; transform-origin: 50% 0; fill: var(--pizarra); } .semana .hoy svg { fill: #D0147B; } .semana .hoy { color: #D0147B; }
+.semana small { font-size: 15px; font-weight: 600; color: var(--tenue); } .semana .hoy small { color: inherit; font-weight: 900; }
+
+/* montos */
+.caja { font-size: clamp(44px, 8vh, 62px); font-weight: 900; line-height: 1.05; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+.caja.vacia { opacity: .55; }
+.rapidos { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.rapidos button { min-height: 48px; padding: 6px 20px; border-radius: 24px; background: var(--fucsia-claro); color: var(--fuerte); font-size: 20px; font-weight: 800; }
+.teclas { display: grid; grid-template-columns: repeat(3, auto); justify-content: center; gap: 8px clamp(16px, 7vw, 30px); --k: clamp(44px, calc(25vh - 120px), 74px); --k: clamp(44px, calc(25dvh - 120px), 74px); }
+.teclas button { width: var(--k); height: var(--k); border-radius: 50%; background: var(--niebla); font-size: 29px; font-weight: 800; padding: 0; }
+.teclas [data-k=".50"] { font-size: clamp(20px, 3.4vh, 27px); }
+.teclas button.texto { font-size: 16px; background: none; padding: 0; }
+
+@media (max-height: 625px) { /* celulares bajitos: que el botón de cobrar nunca quede cortado */
+  .monta { gap: 10px !important; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important; } .monta .tope { margin-bottom: 34px; gap: 5px; }
+  .monta .teclas { gap: 4px 30px; } .monta .rapidos button { min-height: 44px; } .monta .cobro button, .monta .cobro.tres button { min-height: 66px; }
+  .monta .como { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+/* listas y avisos */
+.lista { display: grid; }
+.fila { width: 100%; display: flex; align-items: center; gap: 12px; padding: 8px 0; text-align: left; }
+.fila > i { font-style: normal; font-size: 21px; font-weight: 900; flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; }
+.fila > i svg { width: 64%; height: 64%; }
+.fila > span:not(.monto) { flex: 1; min-width: 0; font-weight: 800; overflow-wrap: anywhere; }
+.fila small { display: block; font-size: 16px; font-weight: 600; color: var(--tenue); }
+.monto { flex: none; font-size: 22px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.verde { color: var(--bien); } .rosa { color: #D0147B; } .azul { color: #33577B; } .rojo { color: var(--mal); }
+.nota { background: var(--niebla); border-radius: 26px; padding: 13px 20px; }
+.nota.ok { background: var(--bien-claro); color: var(--bien); }
+.nota.espera { background: var(--aviso); }
+.nota.error { background: #FBE0DE; color: var(--mal); }
+.chico { flex: none; min-height: 52px; padding: 8px 18px; border-radius: 26px; background: var(--fucsia-claro); color: var(--fuerte); font-weight: 800; }
+.ayud { display: grid; gap: 10px; padding: 6px 0 14px; }
+.ayud .cobro button { min-height: 60px; font-size: 18px; background: var(--niebla); color: var(--cabello); }
+.ayud .segundo { background: var(--bien-claro); color: var(--bien); font-weight: 800; }
+label { display: block; margin-bottom: 6px; }
+input { width: 100%; border: 3px solid var(--niebla); border-radius: 30px; background: #fff; padding: 15px 22px; font-size: 21px; }
+input:focus { outline: none; border-color: var(--fucsia); }
+
+/* conexión: un mechón une el celular con la hoja */
+.union { display: grid; grid-template-columns: 84px 1fr 84px; align-items: center; }
+.union > i { display: grid; place-items: center; width: 84px; aspect-ratio: 1; border-radius: 50%; font-style: normal; }
+.union > i svg { width: 60%; height: 60%; } .union > svg { width: 100%; height: 60px; overflow: visible; }
+
+/* celebración */
+.brillos { position: absolute; left: 78%; top: 46%; }
+.brillos u { position: absolute; width: var(--t); height: var(--t); border-radius: 50%; background: var(--c); transform: translate(var(--x), var(--y)); }
+.piso { height: 74px; margin: 0 -18px calc(-18px - env(safe-area-inset-bottom, 0px)); overflow: hidden; perspective: 150px; }
+.piso div { height: 190px; margin: 0 -60%; transform: rotateX(58deg); transform-origin: top; background: repeating-conic-gradient(var(--cabello) 0 25%, #fff 0 50%) 50% 0 / 76px 76px; }
+
+/* movimiento: solo transform y opacity, corto y con una razón */
+@media (prefers-reduced-motion: no-preference) {
+  .melena svg { transition: transform .5s var(--desliza); }
+  .melena .hebras { transition-duration: .78s; } /* las hebras llegan un poco después, como el pelo de verdad */
+  #app[data-dir=ir] > :not(.tope), #app[data-dir=ir] > .tope > :not(.cabeza) { animation: entrar .24s var(--sale) backwards; }
+  #app[data-dir=volver] > :not(.tope), #app[data-dir=volver] > .tope > :not(.cabeza) { animation: regresar .24s var(--sale) backwards; }
+  #app[data-dir=ir] .burbujas i, #app[data-dir=ir] .gente i { animation: brotar .28s var(--sale) backwards; animation-delay: calc(var(--n, 0) * 28ms); }
+  .trazo { stroke-dasharray: 30; animation: trazar .34s .22s var(--sale) backwards; }
+  .brillos u { animation: saltar .62s .26s var(--sale) backwards; }
+  #app[data-dir=ir] .reparto { animation: extender .5s var(--sale) backwards; }
+  #app[data-dir=ir] .semana svg { animation: crecer .5s var(--sale) backwards; animation-delay: calc(var(--n) * 40ms); }
+  .enorme .hoja-a, .enorme .hoja-b { transform-origin: 24px 25px; transition: transform .14s var(--sale); }
+  .enorme:active .hoja-a { transform: rotate(14deg); } .enorme:active .hoja-b { transform: rotate(-14deg); }
+  .uniendo { stroke-dasharray: 12 14; animation: correr .6s linear infinite; }
+}
+@keyframes entrar { from { opacity: 0; transform: translateX(26px); } }
+@keyframes regresar { from { opacity: 0; transform: translateX(-26px); } }
+@keyframes brotar { from { opacity: 0; transform: scale(.9); } }
+@keyframes trazar { from { stroke-dashoffset: 30; } }
+@keyframes saltar { from { opacity: 0; transform: translate(0, 0); } }
+@keyframes extender { from { opacity: 0; transform: scaleX(.5); } }
+@keyframes crecer { from { opacity: 0; transform: scaleY(.4); } }
+@keyframes correr { to { stroke-dashoffset: -26; } }
+@keyframes aparecer { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #app > * { animation: aparecer .16s ease; } #barra, #marca, #marco[data-nav] #barra { transition: none; } }
+</style>
+</head>
+<body>
+<div id="marco" data-tema="servicio"><div id="melenas" aria-hidden="true"></div><main id="app" tabindex="-1"></main><nav id="barra" aria-label="Partes de la aplicación"></nav></div>
+<script>
+"use strict";
+const VISTA = false;    // la vista previa no se conecta con ninguna hoja
+const VERSION = 4;      // debe coincidir con la de Codigo.gs
+const DUENA = "Cristina";
+const LLAVE = "registro-salon-1";
+const GUARDA_DIAS = 120; // lo más antiguo y ya enviado vive solo en la hoja
+// Lista inicial. Al conectar Google Sheets, manda la pestaña "Porcentajes".
+const SERVICIOS = [
+  ["Trenzas", 50, null], ["Maquillaje folclórico", 40, null], ["Maquillaje social", 40, null], ["Maquillaje", 40, null],
+  ["Corte varón", null, 20], ["Corte niño", null, 20], ["Corte mujer", null, 25], ["Peinado", null, null],
+  ["Ondulaciones", null, null], ["Tinte", null, null], ["Mechas", null, null], ["Balayage", null, null], ["Rayitos", null, null],
+  ["Iluminaciones", null, null], ["Hailay", null, null], ["Colocado de pestañas", null, null], ["Perfilado de cejas", null, null],
+  ["Depilación", null, null], ["Hidratación capilar", null, null], ["Tratamiento capilar", null, null],
+  ["Tratamiento para caída", null, null], ["Pack novia", null, null], ["Pack quinceañera", null, null], ["Otro", null, null]
+].map(([nombre, pct, precio]) => ({ nombre, pct, precio }));
+
+const marco = document.getElementById("marco"), app = document.getElementById("app");
+const VACIO = () => ({ regs: [], gastos: [], cierres: [], servicios: SERVICIOS, ayudantes: [], nuevas: [], url: "", clave: "", hoja: "", ultimo: 0 });
+let D = VACIO(), danado = false, crudo = null;
+function leer() {
+  crudo = localStorage.getItem(LLAVE); if (!crudo) return;
+  D = Object.assign(VACIO(), JSON.parse(crudo));
+  D.gastos.forEach(g => { if (!g.de) g.de = g.caja === false ? "Aparte" : "Efectivo"; }); // anotaciones de versiones anteriores
+}
+try { leer(); } catch (e) { danado = true; }
+
+// ---------- utilidades ----------
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const dos = n => String(n).padStart(2, "0");
+const fechaDe = d => d.getFullYear() + "-" + dos(d.getMonth() + 1) + "-" + dos(d.getDate());
+const hoy = () => fechaDe(new Date());
+const horaYa = () => { const d = new Date(); return dos(d.getHours()) + ":" + dos(d.getMinutes()); };
+const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+const sol = n => { n = r2(n); return "S/ " + (Number.isInteger(n) ? n : n.toFixed(2)); };
+const suma = (l, f) => r2(l.reduce((a, x) => a + f(x), 0));
+const mayus = t => t[0].toUpperCase() + t.slice(1);
+const aFecha = f => { const [a, m, d] = f.split("-").map(Number); return new Date(a, m - 1, d); };
+const mover = (f, n) => { const d = aFecha(f); d.setDate(d.getDate() + n); return fechaDe(d); };
+const dia = f => f === hoy() ? "hoy" : f === mover(hoy(), -1) ? "ayer" : "el " + aFecha(f).toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "long" }).replace(",", "");
+const cuantos = n => n === 1 ? "1 servicio" : n + " servicios";
+const nuevoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const servicio = n => D.servicios.find(s => s.nombre === n) || { nombre: n, pct: null, precio: null };
+const reg = id => D.regs.find(x => x.id === id), gasto = id => D.gastos.find(x => x.id === id);
+const porYape = x => x === "Yape";
+const delDia = f => D.regs.filter(r => !r.anulado && r.fecha === f);
+const gastosDe = f => D.gastos.filter(g => !g.anulado && g.fecha === f);
+function cuentas(f) {
+  const l = delDia(f), g = gastosDe(f), p = D.regs.filter(r => !r.anulado && r.pagado && r.pagadoFecha === f && r.ayudante > 0);
+  const total = suma(l, r => r.precio), ayud = suma(l, r => r.ayudante), gastos = suma(g, x => x.monto);
+  // lo que debe haber en cada bolsillo: lo cobrado menos lo que salió de ahí
+  const bolsillo = y => ({ cobrado: suma(l.filter(r => porYape(r.pago) === y), r => r.precio),
+    salio: r2(suma(p.filter(r => porYape(r.pagadoCon) === y), r => r.ayudante) + suma(g.filter(x => x.de !== "Aparte" && porYape(x.de) === y), x => x.monto)) });
+  const e = bolsillo(false), y = bolsillo(true), debeEf = Math.max(0, r2(e.cobrado - e.salio)), debeYa = Math.max(0, r2(y.cobrado - y.salio));
+  return { n: l.length, ng: g.length, total, ayud, gastos, queda: r2(total - ayud - gastos), enYape: y.cobrado, pagado: suma(p, r => r.ayudante), deCaja: suma(g.filter(x => x.de !== "Aparte"), x => x.monto),
+    debeEf, debeYa, esperado: r2(debeEf + debeYa) };
+}
+const debidos = () => D.regs.filter(r => !r.anulado && !r.pagado && r.ayudante > 0);
+const deudas = () => { const m = new Map(); debidos().forEach(r => m.set(r.persona, r2((m.get(r.persona) || 0) + r.ayudante))); return [...m]; };
+const cerrado = f => { const c = D.cierres.find(x => x.fecha === f); if (!c) return null; const q = cuentas(f); return c.total === q.total && c.n === q.n && (c.gastos || 0) === q.gastos && (c.enYape === undefined || c.enYape === q.enYape) ? c : null; };
+
+function guardar() {
+  try { crudo = JSON.stringify(D); localStorage.setItem(LLAVE, crudo); return true; }
+  catch (e) { return false; }
+}
+// Si la página está abierta dos veces (navegador e ícono), ninguna copia pisa a la otra
+function releer() { try { if (localStorage.getItem(LLAVE) !== crudo) { leer(); if (PARTES.some(x => x[0] === ahora.v)) repintar(); } } catch (e) { /* queda lo que ya estaba */ } }
+addEventListener("storage", e => { if (e.key === LLAVE) releer(); });
+function podar() { // lo antiguo que ya está en la hoja deja de ocupar el celular
+  const corte = mover(hoy(), -GUARDA_DIAS), viejo = x => x.enviado && x.fecha < corte; if (!D.url) return;
+  D.regs = D.regs.filter(r => !viejo(r) || (!r.anulado && !r.pagado && r.ayudante > 0)); D.gastos = D.gastos.filter(g => !viejo(g)); D.cierres = D.cierres.filter(c => !viejo(c));
+}
+function tocar(x) { x.act = Math.max(Date.now(), (x.act || 0) + 1); x.enviado = false; delete x.malo; }
+function repartir(r) { // el porcentaje queda grabado en la anotación: si luego cambia, lo ya anotado no se mueve
+  const p = servicio(r.servicio).pct;
+  if (!p) r.persona = DUENA;
+  r.pct = r.persona === DUENA ? 100 : p;
+  r.ayudante = r.persona === DUENA ? 0 : r2(r.precio * p / 100);
+}
+
+// ---------- marca y dibujos ----------
+const GASTOS = [["Productos", "Productos", "frasco"], ["Herramientas", "Herramientas", "secadora"], ["Alquiler", "Alquiler", "casa"], ["Luz, agua e internet", "Luz, agua, internet", "foco"], ["Pasajes", "Pasajes", "carro"], ["Comida", "Comida", "taza"], ["Otro gasto", "Otro", "otro"]];
+const PERFIL = "C11.3 53.8 15.9 53.1 18.8 52.5C21.8 51.9 24.7 51.2 27.6 50.4C30.5 49.5 33.4 48.6 36.2 47.5C39.0 46.4 41.9 45.2 44.6 43.8C47.3 42.4 49.8 40.9 52.4 39.2C55.0 37.6 57.5 35.8 60.0 34.0C62.5 32.3 64.9 30.4 67.4 28.7C69.9 27.0 72.4 25.2 75.0 23.6C77.6 22.0 80.3 20.5 83.0 19.2C85.7 17.9 88.5 16.7 91.4 15.9C94.3 15.1 97.4 14.5 100.4 14.2C103.4 13.9 106.4 13.9 109.4 14.1C112.4 14.2 115.4 14.5 118.4 15.2C121.4 15.8 124.9 17.1 127.1 18.0C129.3 18.9 130.7 20.0 131.9 20.8C133.0 21.5 133.2 21.9 133.9 22.5C134.6 23.2 135.2 23.9 135.8 24.6C136.4 25.3 137.2 25.9 137.4 26.6C137.7 27.3 137.5 28.4 137.1 29.0C136.6 29.6 135.5 29.6 134.6 29.9C133.8 30.2 133.6 29.8 132.0 30.8C130.4 31.9 126.4 35.0 124.8 36.3C123.2 37.7 123.1 38.1 122.4 38.9C121.7 39.8 121.3 40.5 120.9 41.2C120.4 42.0 120.0 42.8 119.7 43.6C119.3 44.4 119.0 45.2 118.6 46.0C118.3 46.8 117.9 47.7 117.6 48.6C117.3 49.5 117.0 50.3 116.7 51.2C116.4 52.1 116.1 52.9 115.8 53.8C115.6 54.7 115.4 55.5 115.2 56.4C115.0 57.3 114.9 58.1 114.8 59.0C114.8 59.9 114.8 60.7 114.9 61.6C115.0 62.5 115.2 63.3 115.4 64.2C115.5 65.1 115.7 65.9 115.8 66.8C115.8 67.7 115.8 68.5 115.8 69.4C115.8 70.3 115.8 71.1 115.6 72.0C115.5 72.9 115.2 73.8 114.8 74.6C114.5 75.4 114.0 76.2 113.5 77.0C113.0 77.8 112.6 78.6 112.0 79.4C111.5 80.2 110.8 80.9 110.2 81.6C109.6 82.3 109.0 83.0 108.4 83.7C107.7 84.3 107.1 84.9 106.5 85.5C105.8 86.1 105.3 86.7 104.6 87.3C104.0 88.0 103.2 88.6 102.6 89.3C101.9 90.0 101.1 90.6 100.8 91.4C100.4 92.2 100.2 93.2 100.4 94.0C100.6 94.8 101.3 95.6 101.9 96.3C102.5 97.0 103.3 97.5 104.0 98.1C104.7 98.6 105.5 99.0 106.0 99.7C106.5 100.4 106.8 101.4 106.9 102.2C107.1 103.0 106.8 103.9 106.8 104.8C106.7 105.7 106.4 106.6 106.6 107.4C106.7 108.2 107.3 109.0 107.6 109.8C107.9 110.6 108.3 111.5 108.3 112.4C108.2 113.3 107.4 114.2 107.5 115.0C107.7 115.8 108.5 116.5 109.0 117.2C109.6 117.9 110.5 118.4 110.9 119.2C111.3 120.0 111.5 120.9 111.5 121.8C111.5 122.7 111.2 123.5 111.2 124.4C111.1 125.3 110.9 126.2 111.1 127.0C111.2 127.8 111.6 128.8 112.1 129.5C112.6 130.1 113.5 130.6 114.3 130.9C115.1 131.2 115.0 131.3 117.0 131.3C119.0 131.4 123.2 131.4 126.2 131.3C129.2 131.2 132.2 130.6 135.2 130.8C138.2 131.0 141.5 131.1 144.1 132.3C146.7 133.5 149.3 135.8 150.8 138.2C152.4 140.7 153.1 143.9 153.5 146.8C154.0 149.7 154.2 153.1 153.4 155.9C152.5 158.6 150.5 161.2 148.5 163.4C146.5 165.6 143.9 167.4 141.4 169.1C138.9 170.8 136.1 172.3 133.4 173.7C130.7 175.0 127.9 176.1 125.0 177.1C122.1 178.1 119.2 178.8 116.2 179.5C113.2 180.2 110.2 180.7 107.2 181.1C104.2 181.5 101.2 181.7 98.2 181.9C95.2 182.0 92.2 182.0 89.2 182.0C86.2 181.9 83.2 181.8 80.2 181.6C77.2 181.4 74.2 181.1 71.2 180.6C68.2 180.2 65.2 179.7 62.2 179.0C59.2 178.4 56.3 177.7 53.4 176.8C50.5 176.0 47.7 175.1 44.8 174.1C41.9 173.1 39.1 172.1 36.2 171.0C33.3 169.9 30.5 168.8 27.6 167.7C24.7 166.6 21.9 165.5 19.0 164.4C16.2 163.4 12.3 162.0 10.5 161.3C8.7 160.7 8.6 160.7 8.2 160.6";
+const MARCA = `<svg class="marca" viewBox="200 20 226 84" role="img" aria-label="Gente Chic Salón"><path fill="#2F4254" d="M214.9 53Q214.5 53 214.4 53Q214.3 53.1 214.3 53.5V54.9Q214.3 55.2 214.4 55.3Q214.5 55.5 214.8 55.5H217.2Q217.5 55.5 217.6 55.6Q217.7 55.6 217.7 56V57.5Q217.7 57.8 217.6 58Q217.6 58.2 217.5 58.4Q217.2 59.1 216.7 59.7Q216.2 60.3 215.3 60.7Q214.4 61.1 213 61.1Q211.4 61.1 210.2 60.2Q209 59.2 208.4 57.5Q207.8 55.8 207.8 53.6Q207.8 51.4 208.5 49.7Q209.2 48 210.5 47.1Q211.8 46.1 213.4 46.1Q215.1 46.1 216.2 46.6Q217.3 47.2 217.9 48.1Q218.6 49 218.9 50.2Q219 50.5 219.1 50.6Q219.2 50.7 219.6 50.7H221.1Q221.5 50.7 221.5 50.5Q221.6 50.4 221.6 50.1V44.5Q221.6 44.3 221.5 44.2Q221.4 44.1 221.1 44.1H219.9Q219.7 44.1 219.6 44.2Q219.5 44.3 219.4 44.5L218.9 45.4Q218.8 45.7 218.7 45.8Q218.5 45.8 218.3 45.6Q217.4 44.8 216.1 44.3Q214.8 43.8 213 43.8Q210.9 43.8 209.1 44.5Q207.3 45.3 206 46.6Q204.6 47.9 203.9 49.7Q203.1 51.5 203.1 53.6Q203.1 55.8 203.9 57.6Q204.6 59.4 205.9 60.7Q207.3 62 209.1 62.7Q210.9 63.4 213 63.4Q214.8 63.4 216.3 63Q217.7 62.5 218.8 61.9Q219.9 61.2 220.6 60.4Q221.3 59.6 221.7 58.9Q221.9 58.7 221.9 58.5Q222 58.3 222 57.9V55.9Q222 55.6 222 55.6Q222.1 55.5 222.4 55.5H224Q224.3 55.5 224.4 55.4Q224.5 55.3 224.5 55V53.6Q224.5 53.1 224.4 53.1Q224.2 53 223.8 53ZM225.7 56.7Q225.7 58.5 226.4 60Q227.1 61.5 228.6 62.4Q230.1 63.4 232.3 63.4Q233.9 63.4 235.2 62.9Q236.4 62.4 237.2 61.4Q238 60.4 238.4 59Q238.4 58.8 238.4 58.7Q238.3 58.7 238.1 58.7H236.4Q236.2 58.7 236.1 58.7Q236.1 58.8 236 59Q235.5 60.1 234.8 60.8Q234 61.5 232.7 61.5Q231.7 61.5 231 60.9Q230.4 60.3 230.1 59.4Q229.8 58.4 229.7 57.3Q229.7 57 229.8 57Q229.8 56.9 230.1 56.9H238.2Q238.4 56.9 238.5 56.8Q238.6 56.7 238.6 56.5Q238.6 55.6 238.4 54.7Q238.3 53.7 237.9 52.8Q237.5 51.9 236.8 51.2Q236.1 50.4 235.1 50Q234 49.6 232.5 49.6Q230.2 49.6 228.7 50.5Q227.2 51.5 226.4 53.1Q225.7 54.7 225.7 56.7ZM230.1 55.1Q229.8 55.1 229.8 55Q229.8 54.9 229.8 54.7Q229.8 53.8 230.1 53.1Q230.4 52.3 231 51.8Q231.5 51.4 232.4 51.4Q233 51.4 233.4 51.7Q233.9 52 234.1 52.5Q234.4 53 234.6 53.6Q234.7 54.2 234.7 54.8Q234.7 55 234.7 55Q234.6 55.1 234.4 55.1ZM242.2 52Q242.4 52 242.5 52Q242.6 52.1 242.6 52.4V60.6Q242.6 60.9 242.5 60.9Q242.4 61 242.1 61H240.8Q240.6 61 240.5 61.1Q240.4 61.2 240.4 61.5V62.5Q240.4 62.8 240.4 62.9Q240.5 63 240.7 63H247.7Q247.9 63 248 62.9Q248.2 62.9 248.2 62.6V61.4Q248.2 61.1 248.1 61.1Q248 61 247.7 61H246.9Q246.6 61 246.5 60.9Q246.4 60.8 246.4 60.5V55.9Q246.4 54.6 246.8 53.7Q247.3 52.7 248 52.3Q248.7 51.8 249.5 51.8Q250.5 51.8 250.9 52.3Q251.3 52.9 251.3 54.1V60.5Q251.3 60.8 251.2 60.9Q251.1 61 250.8 61H249.9Q249.7 61 249.6 61.1Q249.5 61.2 249.5 61.5V62.5Q249.5 62.8 249.6 62.9Q249.7 63 249.9 63H256.8Q257.1 63 257.2 62.9Q257.3 62.9 257.3 62.5V61.4Q257.3 61.2 257.2 61.1Q257.2 61 256.9 61H255.6Q255.2 61 255.1 60.9Q255.1 60.8 255.1 60.4V53.7Q255.1 52.4 254.6 51.5Q254.2 50.5 253.2 50.1Q252.3 49.6 250.7 49.6Q249.1 49.6 248.1 50.2Q247.2 50.9 246.5 51.7Q246.3 52 246.2 52Q246.2 51.9 246.2 51.4V50.5Q246.2 50.2 246 50.1Q245.9 49.9 245.6 49.9H240.9Q240.6 49.9 240.5 50Q240.4 50.1 240.4 50.4V51.5Q240.4 51.8 240.4 51.9Q240.5 52 240.8 52ZM267.9 60.6Q268 60.4 268 60.3Q267.9 60.2 267.7 60.1L267 59.7Q266.8 59.6 266.7 59.7Q266.6 59.7 266.5 59.9Q266.1 60.5 265.8 60.8Q265.4 61.1 265 61.1Q264.5 61.1 264.2 60.8Q263.9 60.4 263.9 59.7V52.4Q263.9 52.1 264.1 52Q264.2 52 264.4 52H267Q267.2 52 267.3 51.9Q267.4 51.8 267.4 51.7V50.3Q267.4 50.1 267.3 50Q267.2 49.9 267 49.9H264.4Q264.1 49.9 264 49.9Q263.9 49.8 263.9 49.5V46.3Q263.9 45.9 263.6 45.9H262.6Q262.3 45.9 262.2 46Q262.2 46.1 262.1 46.3Q261.8 47.6 261.5 48.3Q261.1 49 260.6 49.4Q260.1 49.7 259.6 49.8Q259 49.9 258.3 49.9Q258 49.9 257.9 50Q257.8 50.1 257.8 50.3V51.6Q257.8 51.8 257.9 51.9Q258 52 258.3 52H259.8Q260 52 260.1 52.1Q260.2 52.2 260.2 52.4V60.2Q260.2 61.7 261 62.6Q261.8 63.4 263.6 63.4Q264.9 63.4 265.7 63Q266.5 62.6 267 62Q267.6 61.3 267.9 60.6ZM269.1 56.7Q269.1 58.5 269.9 60Q270.6 61.5 272.1 62.4Q273.6 63.4 275.8 63.4Q277.4 63.4 278.6 62.9Q279.9 62.4 280.7 61.4Q281.5 60.4 281.9 59Q281.9 58.8 281.9 58.7Q281.8 58.7 281.6 58.7H279.9Q279.7 58.7 279.6 58.7Q279.5 58.8 279.5 59Q279 60.1 278.2 60.8Q277.4 61.5 276.2 61.5Q275.1 61.5 274.5 60.9Q273.8 60.3 273.5 59.4Q273.2 58.4 273.2 57.3Q273.2 57 273.2 57Q273.3 56.9 273.5 56.9H281.6Q281.9 56.9 282 56.8Q282.1 56.7 282.1 56.5Q282.1 55.6 281.9 54.7Q281.8 53.7 281.4 52.8Q281 51.9 280.3 51.2Q279.6 50.4 278.6 50Q277.5 49.6 276 49.6Q273.7 49.6 272.2 50.5Q270.7 51.5 269.9 53.1Q269.1 54.7 269.1 56.7ZM273.6 55.1Q273.3 55.1 273.3 55Q273.2 54.9 273.2 54.7Q273.3 53.8 273.6 53.1Q273.9 52.3 274.4 51.8Q275 51.4 275.9 51.4Q276.5 51.4 276.9 51.7Q277.3 52 277.6 52.5Q277.9 53 278 53.6Q278.2 54.2 278.2 54.8Q278.2 55 278.1 55Q278.1 55.1 277.8 55.1ZM354.8 85.9C353.6 85.7 352.7 85.0 351.4 83.6C350.4 82.4 350.2 82.1 350.2 80.8C350.1 78.8 350.2 77.9 350.7 76.5C350.9 76.1 351.1 75.4 351.3 75.0C351.6 74.0 352.0 73.1 352.5 72.5C353.5 71.1 353.8 70.6 354.5 69.9C355.5 68.9 356.5 67.4 357.1 66.2C357.4 65.6 357.7 65.3 358.0 64.9C359.2 63.5 355.4 65.2 353.9 66.7C353.2 67.3 353.2 67.4 353.1 68.2C353.1 69.1 352.8 69.3 352.1 69.0C351.4 68.8 351.0 68.9 350.5 69.3C349.6 70.0 348.6 70.9 347.9 71.7C347.4 72.2 346.7 72.8 346.4 73.1C345.1 74.2 343.5 75.9 342.6 76.9C342.4 77.2 342.0 77.7 341.8 77.9C340.9 78.9 339.7 80.4 338.6 81.9C336.4 85.0 336.4 85.0 332.8 84.8C332.3 84.8 331.0 84.7 330.0 84.6C327.3 84.5 327.0 84.4 326.9 83.4C326.7 82.5 327.7 80.9 329.0 79.9C329.4 79.5 329.7 79.2 330.1 78.5C330.3 78.3 330.6 77.9 330.8 77.6C331.0 77.4 331.3 77.0 331.5 76.7C331.8 76.3 332.1 75.9 333.2 74.5C333.4 74.2 333.8 73.7 334.0 73.4C334.5 72.8 334.5 72.7 335.1 72.2C335.4 72.0 335.6 71.8 335.7 71.7C336.1 71.3 338.3 68.5 338.8 67.9C339.0 67.6 339.4 67.2 339.9 66.7C340.6 66.1 340.8 65.8 341.0 65.5C341.1 65.3 341.3 65.0 341.4 64.8C341.5 64.6 341.8 64.3 342.1 64.0C342.4 63.7 342.7 63.2 343.1 62.7C343.6 61.9 343.8 61.6 344.4 61.1C345.8 59.7 346.7 58.7 347.2 57.9C347.8 57.1 348.1 56.7 348.8 55.9C349.5 55.2 349.6 55.0 350.1 54.5C350.2 54.2 350.7 53.7 351.1 53.3C351.5 52.9 352.0 52.3 352.2 52.0C352.5 51.7 352.9 51.1 353.3 50.7C354.0 49.9 354.4 49.4 354.9 48.6C355.3 47.9 355.6 47.6 356.0 47.3C356.6 46.9 356.8 46.6 357.1 46.3C357.4 45.9 358.4 44.9 360.0 43.3C360.5 42.8 361.1 42.2 361.3 42.0C361.4 41.8 361.8 41.5 362.0 41.3C362.6 40.8 362.7 40.6 363.1 40.2C363.5 39.6 363.8 39.5 364.3 39.1C364.6 38.9 365.0 38.6 365.3 38.2C365.6 37.9 366.1 37.5 366.5 37.3C366.8 37.0 367.3 36.6 367.6 36.3C368.0 36.0 368.3 35.7 368.8 35.3C369.2 35.1 369.7 34.7 369.9 34.5C370.8 33.8 371.3 33.5 373.6 32.0C379.1 28.5 383.7 28.6 384.9 32.1C385.9 35.1 384.5 38.3 380.3 42.9C379.9 43.3 379.3 44.1 378.9 44.6C377.3 46.5 374.4 49.2 372.4 50.5C372.1 50.7 371.7 51.0 371.5 51.2C371.2 51.4 370.7 51.7 370.4 51.9C370.0 52.1 369.5 52.4 369.1 52.7C368.1 53.3 368.0 53.4 367.2 53.8C366.8 54.0 366.2 54.4 365.9 54.6C365.5 54.8 365.0 55.1 364.7 55.3C364.0 55.7 364.0 55.7 363.4 56.2C362.9 56.5 362.6 56.7 362.0 57.0C360.5 57.6 360.1 58.4 361.3 58.5C362.1 58.5 362.3 58.6 363.0 59.1C363.3 59.3 363.6 59.5 363.8 59.6C365.0 60.2 365.4 60.7 366.0 62.0C366.5 62.8 366.6 63.2 366.6 64.6C366.8 67.8 366.5 68.8 364.8 71.0C364.2 71.7 363.7 72.5 362.8 73.8C362.0 75.0 361.8 75.2 361.0 76.1C360.7 76.4 360.3 76.9 360.1 77.2C359.3 78.3 359.0 78.5 358.7 78.9C357.6 79.9 356.4 81.4 356.4 82.0C356.4 82.8 357.3 82.8 358.5 81.9C358.9 81.5 359.0 81.5 360.0 81.0C360.2 80.9 360.6 80.7 360.9 80.5C361.2 80.3 361.7 80.0 362.0 79.9C362.7 79.5 362.9 79.3 363.6 78.8C363.9 78.5 364.4 78.1 364.8 77.8C366.7 76.4 368.3 75.0 368.9 74.1C369.6 73.1 370.6 72.0 371.2 71.3C371.6 70.9 372.0 70.4 372.2 70.2C372.7 69.4 373.0 69.0 373.6 68.4C374.0 68.0 374.5 67.4 374.7 67.1C375.3 66.3 375.6 66.0 376.1 65.5C376.3 65.2 376.6 65.0 376.6 64.8C376.7 64.7 377.0 64.4 377.2 64.1C377.4 63.9 377.8 63.4 378.1 63.0C378.5 62.6 379.1 62.0 379.4 61.5C381.4 59.0 381.9 58.9 386.8 59.3C390.5 59.6 391.0 60.8 388.5 63.6C387.8 64.4 387.7 64.5 387.1 65.3C386.5 66.1 385.9 66.8 385.2 67.5C385.0 67.8 384.6 68.2 384.3 68.5C383.6 69.3 383.2 69.9 382.6 70.6C382.4 71.0 381.9 71.7 381.5 72.1C381.1 72.6 380.5 73.3 380.2 73.8C379.4 74.8 378.8 75.6 378.2 76.2C377.5 77.0 377.1 77.5 376.1 79.3C375.8 79.9 375.6 80.1 375.1 80.6C374.3 81.6 374.6 82.1 375.9 82.0C377.6 81.8 378.8 81.4 379.9 80.6C380.2 80.4 380.6 80.1 380.8 80.0C380.9 79.9 381.3 79.7 381.6 79.5C382.4 79.1 382.6 79.0 383.5 78.2C384.7 77.1 385.0 76.8 385.4 75.7C385.6 75.1 385.7 74.9 386.0 74.4C386.2 74.1 386.4 73.8 386.5 73.5C387.0 72.4 387.2 72.0 387.6 71.5C387.9 71.1 388.1 70.7 388.4 70.1C388.9 69.1 389.0 69.0 390.8 67.0C392.9 64.8 393.9 63.8 394.4 63.5C395.2 63.0 395.3 62.9 395.7 62.6C396.4 62.0 396.7 61.8 397.3 61.4C398.7 60.7 399.7 60.3 400.9 60.0C401.8 59.7 402.3 59.5 402.8 59.2C403.9 58.6 404.4 58.6 406.8 58.8C408.7 58.9 408.9 59.0 409.6 59.4C410.0 59.7 410.4 59.9 410.9 60.2C411.5 60.5 412.5 61.7 413.0 62.4C413.9 64.1 413.7 67.3 412.6 68.4C411.6 69.4 410.2 70.0 409.3 69.8C406.8 69.1 405.7 67.9 405.5 65.5C405.3 63.9 404.9 63.7 403.9 64.7C403.3 65.3 403.1 65.7 402.7 66.4C402.5 67.0 402.3 67.3 401.7 67.8C401.3 68.3 401.1 68.5 400.6 69.2C400.4 69.5 400.1 69.9 399.9 70.2C399.7 70.4 399.4 70.8 399.3 71.0C398.6 72.0 398.5 72.1 398.1 72.6C397.4 73.5 397.2 73.8 396.4 75.0C395.9 75.8 395.5 76.5 395.2 77.0C394.8 77.8 394.6 78.1 393.9 78.9C392.2 81.0 392.9 82.4 395.8 82.3C396.8 82.3 397.0 82.3 399.1 81.5C399.5 81.4 400.1 81.2 400.5 81.1C402.3 80.6 403.2 80.2 404.6 79.1C406.3 77.9 406.9 77.5 407.7 77.0C408.9 76.2 409.3 75.8 411.4 73.7C412.0 73.1 412.4 72.7 412.8 72.5C413.5 72.0 413.7 71.7 414.4 70.9C414.7 70.6 415.1 70.2 415.2 70.0C416.9 68.7 418.3 70.3 417.1 72.2C416.2 73.5 413.0 76.6 411.3 77.9C410.9 78.2 410.3 78.7 410.1 78.9C409.8 79.1 409.3 79.5 409.0 79.7C408.7 79.9 408.2 80.3 407.9 80.5C407.3 81.0 407.1 81.1 406.3 81.6C405.9 81.8 405.2 82.2 404.8 82.4C402.2 84.0 401.6 84.3 398.8 85.0C396.7 85.5 395.2 85.6 393.2 85.4C390.8 85.1 389.9 84.7 388.6 83.5C388.1 82.9 388.1 83.0 387.3 81.6C386.3 79.9 385.8 80.0 383.0 82.1C381.9 83.0 380.2 84.0 379.0 84.3C378.8 84.4 378.3 84.5 377.9 84.6C375.9 85.2 373.4 85.4 372.0 85.0C370.2 84.5 368.2 82.6 367.9 81.1C367.6 80.0 367.4 80.0 365.7 81.1C364.0 82.3 363.3 82.7 362.9 83.1C362.2 83.7 361.9 83.9 360.8 84.3C360.3 84.5 359.7 84.8 359.3 85.0C357.7 85.8 356.0 86.1 354.8 85.9ZM308.8 85.7C305.2 85.6 302.4 84.9 300.6 83.7C297.5 81.6 295.8 79.7 294.6 76.9C293.7 74.7 293.3 72.0 293.7 70.0C294.4 65.8 294.4 65.8 295.0 64.6C295.2 64.2 295.5 63.5 295.7 63.0C296.8 60.6 297.9 58.4 299.2 56.5C299.4 56.2 299.7 55.7 299.9 55.4C300.0 55.2 300.2 54.8 300.3 54.7C301.0 53.6 300.8 53.2 299.5 52.7C299.1 52.6 298.4 52.3 298.0 52.0C297.5 51.8 296.9 51.5 296.6 51.4C295.2 50.9 295.2 50.9 293.9 49.8C292.5 48.7 291.9 48.0 290.4 45.6C289.7 44.5 289.1 41.7 289.2 39.6C289.2 37.1 290.4 33.8 291.9 32.5C292.7 31.7 294.1 30.7 295.1 30.2C295.4 30.0 295.9 29.7 296.3 29.5C298.2 28.3 301.2 27.3 303.2 27.0C304.9 26.8 308.2 26.7 309.7 26.8C311.8 27.1 313.1 27.3 314.1 27.6C314.5 27.7 315.1 27.8 315.5 27.9C317.6 28.4 318.6 28.8 321.0 30.1C322.2 30.7 322.8 31.6 322.5 32.4C322.2 33.3 321.3 33.2 319.6 32.4C318.8 32.0 318.5 31.9 317.5 31.5C316.3 31.1 315.5 30.8 314.3 30.4C313.2 30.0 312.5 29.8 311.1 29.7C309.0 29.5 305.6 29.5 304.1 29.7C302.3 29.9 299.6 31.0 298.2 32.0C297.9 32.2 297.5 32.5 297.3 32.7C296.0 33.6 294.8 35.2 294.1 37.1C293.4 39.1 293.3 39.4 293.6 41.2C294.1 43.5 294.5 44.6 295.5 45.8C295.7 46.0 295.9 46.3 296.1 46.5C296.4 47.0 296.7 47.2 297.3 47.7C297.5 47.9 297.9 48.2 298.1 48.3C298.6 48.8 300.1 49.6 300.5 49.8C303.7 51.0 302.5 51.8 311.4 42.7C312.0 42.1 312.3 41.9 312.9 41.4C313.3 41.1 314.3 40.3 315.1 39.7C316.8 38.3 317.1 38.1 318.2 37.4C319.5 36.6 320.6 36.0 321.4 35.4C322.4 34.7 322.7 34.5 323.3 34.2C323.6 34.1 324.1 33.8 324.4 33.7C325.0 33.3 325.5 33.0 326.3 32.7C326.9 32.5 327.4 32.3 327.8 32.0C328.3 31.7 328.6 31.6 329.5 31.3C330.0 31.1 330.6 30.9 331.0 30.6C331.9 30.2 332.0 30.2 332.8 30.0C333.5 29.8 333.8 29.8 334.5 29.5C335.1 29.2 335.5 29.1 336.4 28.9C337.2 28.8 337.6 28.7 338.8 28.3C340.4 27.9 341.2 27.7 344.7 27.3C346.0 27.2 349.0 27.4 351.0 27.8C356.1 28.7 358.2 30.6 358.2 34.1C358.2 35.8 357.8 36.9 356.4 38.6C356.1 39.0 355.8 39.4 355.6 39.7C355.1 40.3 354.7 40.7 353.9 41.4C353.5 41.7 352.9 42.3 352.5 42.7C351.2 43.9 351.2 43.9 349.3 45.0C348.6 45.4 347.7 45.9 347.3 46.1C346.4 46.7 345.4 47.3 343.6 48.2C342.7 48.6 341.6 49.2 341.1 49.4C339.9 50.0 339.1 50.3 337.3 50.9C336.7 51.1 336.0 51.3 335.6 51.4C335.2 51.6 334.5 51.8 334.0 51.9C333.5 52.1 332.8 52.3 332.4 52.5C330.6 53.1 330.4 53.2 329.1 53.4C328.2 53.5 327.8 53.6 326.4 53.9C324.8 54.3 324.2 54.3 322.6 54.4C321.3 54.5 321.2 54.5 320.4 54.7C320.0 54.7 319.4 54.8 319.0 54.9C318.6 54.9 317.8 55.0 317.3 55.0C316.7 55.1 316.1 55.1 315.7 55.2C313.7 55.3 313.2 55.5 311.6 57.1C310.7 57.9 310.5 58.1 310.0 58.9C309.4 59.8 308.4 60.9 307.8 61.6C307.1 62.3 307.0 62.5 306.3 63.6C305.6 64.9 305.1 65.6 304.0 67.0C301.9 69.7 300.5 73.2 300.4 76.2C300.4 77.8 301.4 80.3 302.5 81.2C303.9 82.2 307.4 83.1 309.6 83.0C312.6 82.9 315.8 81.8 318.1 80.3C318.6 80.0 319.3 79.5 319.6 79.3C320.3 78.9 322.3 77.5 323.3 76.6C323.6 76.4 324.0 76.1 324.2 75.9C325.1 75.2 325.9 74.3 326.8 73.0C327.1 72.6 327.6 72.0 327.8 71.7C330.2 68.7 330.3 68.6 330.6 67.0C331.2 63.9 329.6 62.2 326.3 62.5C324.9 62.6 324.1 62.8 323.1 63.3C322.8 63.5 322.4 63.7 322.0 63.8C321.7 64.0 321.2 64.3 320.9 64.5C320.5 64.7 320.0 65.0 319.7 65.1C318.2 65.9 317.5 66.4 316.5 67.6C315.9 68.3 315.6 68.6 314.4 69.8C313.4 70.9 312.9 71.4 312.3 72.2C310.6 74.3 308.8 72.6 310.4 70.2C310.6 69.9 311.0 69.3 311.2 69.0C312.1 67.6 313.0 66.7 315.6 64.4C322.3 58.8 328.9 57.7 332.5 61.7C333.6 62.9 334.1 64.1 334.2 66.2C334.2 66.6 334.2 67.1 334.3 67.4C334.5 68.3 334.4 68.6 334.0 69.5C333.9 69.8 333.7 70.3 333.5 70.7C333.0 72.2 332.5 73.2 332.0 74.0C331.6 74.5 331.5 74.7 331.2 75.3C330.9 76.1 328.7 78.5 327.7 79.1C327.6 79.2 327.3 79.4 327.1 79.5C326.8 79.7 326.5 79.9 326.0 80.5C325.2 81.2 325.2 81.2 324.2 81.9C323.3 82.4 322.6 82.7 321.7 83.1C321.4 83.3 320.7 83.6 320.1 83.9C318.6 84.6 318.4 84.7 317.1 84.9C316.6 85.0 315.9 85.1 315.5 85.2C314.2 85.5 313.6 85.6 312.2 85.7C311.4 85.7 309.6 85.7 308.8 85.7ZM362.1 52.9C362.4 52.8 362.8 52.7 363.0 52.6C363.6 52.4 363.9 52.2 364.4 51.8C365.0 51.3 365.3 51.2 365.9 51.0C366.7 50.6 367.4 50.2 368.8 49.1C369.1 48.9 369.8 48.4 370.4 48.0C371.8 47.1 372.0 46.9 373.2 45.9C374.4 44.8 375.1 44.1 375.8 43.3C376.0 43.1 376.5 42.5 377.0 42.1C378.2 40.9 378.9 40.0 380.0 38.2C380.4 37.7 380.9 36.9 381.2 36.5C382.0 35.3 382.2 34.8 382.1 33.8C381.9 32.1 380.9 31.8 378.9 33.0C378.7 33.1 378.2 33.3 377.9 33.5C376.8 34.0 374.9 35.8 373.1 37.8C372.9 38.1 372.2 38.8 371.6 39.4C370.3 40.7 369.1 42.2 368.2 43.6C368.1 43.8 367.9 44.2 367.7 44.4C367.6 44.7 367.3 44.9 366.6 45.6C365.4 46.8 364.8 47.6 363.9 49.1C363.6 49.5 363.4 49.9 363.3 50.1C363.2 50.2 362.8 50.7 362.5 51.1C362.2 51.5 361.8 52.0 361.6 52.2C360.9 53.1 361.0 53.4 362.1 52.9ZM319.3 52.0C319.6 51.9 320.2 51.8 320.7 51.7C321.8 51.5 322.2 51.4 323.5 51.3C324.8 51.1 325.7 51.0 326.7 50.8C327.6 50.6 328.1 50.5 329.0 50.3C330.9 50.0 332.3 49.7 333.7 49.1C334.1 49.0 334.8 48.7 335.1 48.6C335.4 48.5 335.9 48.3 336.1 48.2C336.7 47.9 337.1 47.7 337.8 47.5C338.1 47.4 338.7 47.2 339.0 47.0C339.4 46.8 340.1 46.6 340.6 46.4C341.6 46.0 342.2 45.7 343.1 45.1C343.5 45.0 344.0 44.7 344.3 44.5C346.9 43.3 350.5 40.8 352.6 38.6C353.5 37.7 353.7 37.5 354.2 36.4C354.5 36.0 354.7 35.4 354.9 35.2C355.5 34.2 355.5 33.7 355.1 32.9C353.3 30.2 348.0 29.3 342.8 30.9C342.4 31.0 341.7 31.2 341.2 31.3C339.7 31.7 339.1 32.0 337.6 32.9C337.4 33.0 336.9 33.3 336.6 33.4C335.6 33.9 334.1 34.9 332.9 35.8C332.0 36.5 331.5 36.9 330.9 37.2C329.8 37.9 329.6 38.0 329.0 38.6C328.2 39.3 327.4 40.0 327.0 40.3C326.9 40.5 326.6 40.7 326.4 40.8C326.0 41.1 325.8 41.3 325.1 42.1C324.5 42.9 324.1 43.3 322.0 45.4C320.8 46.7 319.8 47.7 319.5 48.0C318.9 48.8 318.6 49.2 318.1 49.7C316.2 51.8 316.5 52.3 319.3 52.0Z"/><path fill="#2F4254" stroke="#2F4254" stroke-width=".7" d="M345.9 97.4Q345.9 96.7 345.8 96.4Q345.7 96 345.3 95.9Q345 95.7 344.2 95.6Q343.5 95.6 342.3 95.6L338.3 95.5Q336.9 95.5 336 95.3Q335.1 95.2 334.7 94.8Q334.2 94.5 334.1 93.9Q333.9 93.4 333.9 92.5Q333.9 91.6 334.1 91Q334.4 90.4 334.9 90.1Q335.4 89.7 336.4 89.6Q337.4 89.5 339 89.5H342Q343.5 89.5 344.4 89.6Q345.4 89.6 346 90Q346.5 90.3 346.8 91Q347 91.7 347 92.9H345.6Q345.6 92 345.5 91.5Q345.3 91 344.9 90.8Q344.5 90.7 343.8 90.6Q343.1 90.6 342 90.6H339.1Q337.8 90.6 337.1 90.7Q336.3 90.7 335.9 90.9Q335.5 91.1 335.4 91.5Q335.3 91.9 335.3 92.5Q335.3 93.1 335.4 93.4Q335.5 93.8 335.8 94Q336.1 94.2 336.8 94.2Q337.4 94.3 338.6 94.3L342.8 94.4Q344.3 94.4 345.2 94.5Q346 94.7 346.5 95Q346.9 95.4 347.1 95.9Q347.2 96.5 347.2 97.4Q347.2 98.3 347 99Q346.9 99.6 346.3 100Q345.8 100.4 344.9 100.6Q343.9 100.7 342.3 100.7H339Q337.6 100.7 336.6 100.6Q335.6 100.5 335 100.1Q334.4 99.7 334.2 98.9Q333.9 98.2 333.9 96.9H335.3Q335.3 97.9 335.4 98.5Q335.6 99 336 99.2Q336.4 99.5 337.1 99.5Q337.9 99.6 339 99.6H342.2Q343.5 99.6 344.2 99.5Q345 99.4 345.3 99.2Q345.7 98.9 345.8 98.5Q345.9 98.1 345.9 97.4ZM349.4 100.5 355.7 89.7H357.5L363.8 100.5H362.2L360.9 98H352.3L351 100.5ZM353 96.9H360.2L356.6 90.6ZM366.5 100.5V89.7H367.8V99.4H376.4V100.5ZM383.8 100.7Q382.2 100.7 381.2 100.5Q380.2 100.3 379.6 99.7Q379.1 99.1 378.8 98.1Q378.6 97 378.6 95.2V95Q378.6 93.5 378.7 92.5Q378.9 91.6 379.2 91Q379.6 90.3 380.2 90Q380.8 89.7 381.7 89.6Q382.6 89.5 383.8 89.5H386.7Q387.9 89.5 388.8 89.6Q389.7 89.7 390.3 90Q390.9 90.3 391.3 91Q391.6 91.6 391.8 92.5Q391.9 93.5 391.9 95V95.2Q391.9 97 391.7 98.1Q391.4 99.1 390.9 99.7Q390.3 100.3 389.3 100.5Q388.3 100.7 386.7 100.7ZM383.8 99.6H386.7Q387.7 99.6 388.4 99.5Q389.1 99.4 389.5 99.2Q389.9 99 390.1 98.5Q390.4 98 390.5 97.2Q390.5 96.4 390.5 95.2V95Q390.5 93.7 390.5 92.9Q390.4 92.1 390.1 91.6Q389.9 91.2 389.5 91Q389.1 90.8 388.4 90.7Q387.7 90.6 386.7 90.6H383.8Q382.8 90.6 382.1 90.7Q381.4 90.8 381 91Q380.6 91.2 380.4 91.6Q380.1 92.1 380 92.9Q380 93.7 380 95V95.2Q380 96.4 380 97.2Q380.1 98 380.4 98.5Q380.6 99 381 99.2Q381.4 99.4 382.1 99.5Q382.8 99.6 383.8 99.6ZM383.7 88.4 383.2 87.7 387.3 84.3 388.1 85.5ZM395 100.5V89.7H396.4L407.3 98.8H407.3V89.7H408.6V100.5H407.2L396.4 91.3H396.4V100.5Z"/><circle cx="390.5" cy="50.5" r="7" fill="#D0147B"/></svg>`;
+const CUERPO = "M-1404 -260L-250 -260C-170 -260 -190 18 -80 26C-10 30 100 74 186.8 64.3C188.7 63.9 194.7 63.0 198.4 62.2C202.3 61.5 206.1 60.6 209.9 59.5C213.7 58.4 217.4 57.2 221.1 55.8C224.7 54.3 228.5 52.8 232.0 50.9C235.5 49.1 238.7 47.2 242.1 45.0C245.5 42.9 248.8 40.5 252.0 38.2C255.2 36.0 258.4 33.5 261.6 31.3C264.9 29.1 268.1 26.8 271.5 24.7C274.9 22.6 278.4 20.7 281.9 19.0C285.4 17.3 289.1 15.7 292.8 14.7C296.6 13.6 300.6 12.9 304.5 12.5C308.4 12.1 312.3 12.1 316.2 12.3C320.1 12.5 324.0 12.9 327.9 13.8C331.8 14.5 336.4 16.2 339.2 17.4C342.1 18.6 343.9 20.0 345.5 21.0C346.9 21.9 347.2 22.5 348.1 23.2C349.0 24.2 349.8 25.1 350.5 26.0C351.3 26.9 352.4 27.7 352.6 28.6C353.0 29.5 352.8 30.9 352.2 31.7C351.6 32.5 350.1 32.5 349.0 32.9C347.9 33.3 347.7 32.7 345.6 34.0C343.5 35.5 338.3 39.5 336.2 41.2C334.2 43.0 334.0 43.5 333.1 44.6C332.2 45.7 331.7 46.6 331.2 47.6C330.5 48.6 330.0 49.6 329.6 50.7C329.1 51.7 328.7 52.8 328.2 53.8C327.8 54.8 327.3 56.0 326.9 57.2C326.5 58.4 326.1 59.4 325.7 60.6C325.3 61.7 324.9 62.8 324.5 63.9C324.3 65.1 324.0 66.2 323.8 67.3C323.5 68.5 323.4 69.5 323.2 70.7C323.2 71.9 323.2 72.9 323.4 74.1C323.5 75.2 323.8 76.3 324.0 77.5C324.1 78.6 324.4 79.7 324.5 80.8C324.5 82.0 324.5 83.0 324.5 84.2C324.5 85.4 324.5 86.4 324.3 87.6C324.1 88.8 323.8 89.9 323.2 91.0C322.9 92.0 322.2 93.1 321.6 94.1C320.9 95.1 320.4 96.2 319.6 97.2C319.0 98.3 318.0 99.2 317.3 100.1C316.5 101.0 315.7 101.9 314.9 102.8C314.0 103.6 313.2 104.4 312.5 105.2C311.5 105.9 310.9 106.7 310.0 107.5C309.2 108.4 308.2 109.2 307.4 110.1C306.5 111.0 305.4 111.8 305.0 112.8C304.5 113.9 304.3 115.2 304.5 116.2C304.8 117.2 305.7 118.3 306.5 119.2C307.2 120.1 308.3 120.8 309.2 121.5C310.1 122.2 311.1 122.7 311.8 123.6C312.5 124.5 312.8 125.8 313.0 126.9C313.2 127.9 312.8 129.1 312.8 130.2C312.7 131.4 312.3 132.6 312.6 133.6C312.7 134.7 313.5 135.7 313.9 136.7C314.3 137.8 314.8 139.0 314.8 140.1C314.7 141.3 313.6 142.5 313.8 143.5C314.0 144.5 315.1 145.5 315.7 146.4C316.5 147.3 317.6 147.9 318.2 149.0C318.7 150.0 319.0 151.2 319.0 152.3C319.0 153.5 318.6 154.6 318.6 155.7C318.4 156.9 318.2 158.1 318.4 159.1C318.6 160.1 319.1 161.4 319.7 162.3C320.4 163.1 321.6 163.8 322.6 164.2C323.6 164.6 323.5 164.7 326.1 164.7C328.7 164.8 334.2 164.8 338.1 164.7C342.0 164.6 345.9 163.8 349.8 164.0C353.7 164.3 358.0 164.4 361.3 166.0C364.7 167.6 368.1 170.5 370.0 173.7C372.1 176.9 373.0 181.1 373.6 184.8C374.2 188.6 374.5 193.0 373.4 196.7C372.2 200.2 369.6 203.6 367.1 206.4C364.5 209.3 361.1 211.6 357.8 213.8C354.6 216.0 350.9 218.0 347.4 219.8C343.9 221.5 340.3 222.9 336.5 224.2C332.7 225.5 329.0 226.4 325.1 227.3C321.2 228.3 317.3 228.9 313.4 229.4C309.5 230.0 305.6 230.2 301.7 230.5C297.8 230.6 293.9 230.6 290.0 230.6C286.1 230.5 282.2 230.3 278.3 230.1C274.4 229.8 270.5 229.4 266.6 228.8C262.7 228.3 258.8 227.6 254.9 226.7C251.0 225.9 247.2 225.0 243.4 223.8C239.7 222.8 236.0 221.6 232.2 220.3C228.5 219.0 224.8 217.7 221.1 216.3C217.3 214.9 213.7 213.4 209.9 212.0C206.1 210.6 202.5 209.2 198.7 207.7C195.1 206.4 190.0 204.6 187.7 203.7C185.3 202.9 185.2 202.9 184.7 202.8C130 183.7 60 184 -80 226C-140 243 -210 238 -290 226S-430 212 -520 222S-690 240 -780 226S-940 210 -1040 222S-1290 240 -1404 224Z";
+const CARA = `<svg viewBox="0 0 160 160" aria-hidden="true"><path fill="#FDE4F1" transform="translate(-14 -22) scale(1.02)" d="M9.8 54.1${PERFIL}L-30 240L240 240L240 -30L9.8 -30Z"/></svg>`;
+const D_ = (c, x = "") => `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${x}>${c}</svg>`;
+const AC = 'stroke="var(--ac)"', RE = 'fill="var(--ac)" stroke="none"';
+const DIBUJOS = {
+  trenza: D_([9, 17, 25, 33].map(y => `<ellipse cx="20" cy="${y}" rx="8.5" ry="4.6" transform="rotate(38 20 ${y})" fill="var(--bg)"/><ellipse cx="28" cy="${y + 4}" rx="8.5" ry="4.6" transform="rotate(-38 28 ${y + 4})" fill="var(--bg)"/>`).join("") + `<path ${AC} stroke-width="4" d="M20 42h8"/>`),
+  sombrero: D_(`<path d="M14 28c0-13 3-19 10-19s10 6 10 19"/><path ${AC} stroke-width="4" d="M14.5 24c6 3 13 3 19 0"/><path d="M5 29c4 7 34 7 38 0-3-2-6-2-9-1-6 2-14 2-20 0-3-1-6-1-9 1z"/>`),
+  labial: D_(`<path ${RE} d="M19 21v-9l10-6v15z"/><path d="M17 21h14v7H17zM14 28h20v13H14z"/>`),
+  brocha: D_(`<path ${RE} d="M6 42c1-11 5-16 13-17l4 4c-1 8-6 12-17 13z"/><path d="M19 25l5-5 4 4-5 5zM26 22L40 8"/>`),
+  varon: D_(`<path d="M14 21v5c0 8 4 14 10 14s10-6 10-14v-5"/><path ${RE} d="M12 23C10 12 16 7 25 7c9 0 13 6 11 16-2-5-5-7-9-7-6 1-11 1-15 7z"/>`),
+  nino: D_(`<circle cx="24" cy="27" r="13"/><path ${AC} stroke-width="4" d="M16 15c4 0 7-3 8-8 2 4 5 7 9 8"/><path d="M19 32c3 3 7 3 10 0M19 25v.1M29 25v.1"/>`),
+  mujer: D_(`<path d="M18 20v7c0 6 2 10 6 10s6-4 6-10v-7"/><path ${RE} d="M24 6C14 6 11 13 11 21c0 9-1 14-4 19h9c1-7 1-13 1-20 6 0 9-2 11-6 1 3 2 5 3 6 0 7 0 13 1 20h9c-3-5-4-10-4-19 0-8-3-15-13-15z"/>`),
+  secadora: D_(`<circle cx="19" cy="18" r="11"/><path d="M29 12l12-3v18l-12-3M15 28l-2 14h8l2-13"/><circle cx="19" cy="18" r="4" ${RE}/>`),
+  ondas: D_(`<path d="M13 6c8 6-6 12 0 18s-4 12 0 18M35 6c8 6-6 12 0 18s-4 12 0 18"/><path ${AC} stroke-width="4" d="M24 6c8 6-6 12 0 18s-4 12 0 18"/>`),
+  mechas: D_(`<path d="M10 8c-2 12 2 20-1 32M24 6c-2 14 2 22 0 36M38 8c2 12-2 20 1 32"/><path ${AC} stroke-width="4.5" d="M17 7c-2 13 2 21-1 34M31 7c2 13-2 21 1 34"/>`),
+  gota: D_(`<path d="M24 6c8 10 13 16 13 23a13 13 0 0 1-26 0c0-7 5-13 13-23z"/><path ${AC} stroke-width="4" d="M18 30c0 4 2 6 6 6"/>`),
+  frasco: D_(`<path d="M19 6h10v8H19zM15 14h18c3 3 3 5 3 8v16c0 3-1 4-4 4H16c-3 0-4-1-4-4V22c0-3 0-5 3-8z"/><path ${RE} d="M24 37c-8-5-8-12-3-12 2 0 3 2 3 2s1-2 3-2c5 0 5 7-3 12z"/>`),
+  pestana: D_(`<path d="M7 20c8 12 26 12 34 0"/><path ${AC} stroke-width="3.6" d="M10 26l-4 5M18 30l-2 7M30 30l2 7M38 26l4 5M24 31v7"/>`),
+  ceja: D_(`<path ${AC} stroke-width="5" d="M8 17c8-8 20-9 32-3"/><path d="M8 32c8-9 24-9 32 0-8 9-24 9-32 0z"/><circle cx="24" cy="32" r="3.5" fill="currentColor"/>`),
+  pinza: D_(`<path d="M17 6c-3 12 1 24 6 35M31 6c3 12-1 24-6 35M17 6c4-2 10-2 14 0"/><path ${AC} stroke-width="3.6" d="M36 44c4-4 6-9 5-14"/>`),
+  anillo: D_(`<circle cx="24" cy="30" r="12"/><path ${RE} d="M17 6h14l5 6-12 10L12 12z"/>`),
+  corona: D_(`<path d="M7 16l8 9 9-15 9 15 8-9-4 22H11z"/><path ${AC} stroke-width="4" d="M12 41h24"/>`),
+  casa: D_(`<path d="M7 23L24 8l17 15M12 20v20h24V20"/><path ${RE} d="M20 40V28h8v12z"/>`),
+  foco: D_(`<path d="M18 33c0-5-6-7-6-15a12 12 0 0 1 24 0c0 8-6 10-6 15zM19 39h10"/><path ${AC} stroke-width="4" d="M25 13l-4 7h6l-4 7"/>`),
+  carro: D_(`<path d="M6 33V23l5-2 4-9h18l4 9 5 2v10zM14 21h20"/><circle cx="14" cy="34" r="4" ${RE}/><circle cx="34" cy="34" r="4" ${RE}/>`),
+  taza: D_(`<path d="M9 18h24v12c0 6-4 9-9 9h-6c-5 0-9-3-9-9zM33 21h4c5 0 5 11-4 11"/><path ${AC} stroke-width="3.6" d="M16 12c-2-2 2-4 0-7M25 12c-2-2 2-4 0-7"/>`),
+  bolso: D_(`<path d="M10 17h28l3 23H7z"/><path d="M17 21v-7a7 7 0 0 1 14 0v7"/><path ${AC} stroke-width="4" d="M18 31h12"/>`),
+  caja: D_(`<path d="M7 20h34v20H7zM12 20l3-11h18l3 11"/><path ${AC} stroke-width="4" d="M19 29h10"/>`),
+  billete: D_(`<rect x="5" y="13" width="38" height="22" rx="4"/><circle cx="24" cy="24" r="5.5" ${RE}/><path d="M12 20v8M36 20v8"/>`),
+  celular: D_(`<rect x="13" y="4" width="22" height="40" rx="5"/><path ${AC} stroke-width="3.6" d="M18.5 23l4 4 7-8"/><path d="M22 38.5h4"/>`),
+  hoja: D_(`<rect x="8" y="6" width="32" height="36" rx="4"/><path d="M8 17h32M8 29h32M20 17v25"/><path ${AC} stroke-width="4" d="M26 23h8"/>`),
+  dia: D_(`<circle cx="24" cy="24" r="17"/><path ${AC} stroke-width="3.6" d="M24 14v10l7 5"/>`),
+  otro: D_(`<g ${RE}><circle cx="11" cy="24" r="4.5"/><circle cx="24" cy="24" r="4.5"/><circle cx="37" cy="24" r="4.5"/></g>`)
+};
+const REGLAS = [["trenza", "trenza", "pelo"], ["folcl", "sombrero", "piel"], ["social", "labial", "piel"], ["maquill", "brocha", "piel"], ["var", "varon", "corte"], ["ni\u00f1", "nino", "corte"], ["mujer", "mujer", "corte"], ["dama", "mujer", "corte"], ["corte", "varon", "corte"],
+  ["peinado", "secadora", "pelo"], ["ondul", "ondas", "pelo"], ["tinte", "gota", "pelo"], ["mechas", "mechas", "pelo"], ["balayage", "mechas", "pelo"], ["rayito", "mechas", "pelo"], ["ilumina", "mechas", "pelo"], ["hailay", "mechas", "pelo"], ["highlight", "mechas", "pelo"],
+  ["pesta", "pestana", "piel"], ["ceja", "ceja", "piel"], ["depila", "pinza", "piel"], ["hidrata", "gota", "pelo"], ["tratam", "frasco", "pelo"], ["novia", "anillo", "piel"], ["quincea", "corona", "piel"]];
+const dibujo = n => { const x = n.toLowerCase(), r = REGLAS.find(q => x.includes(q[0])) || ["", "otro", "pelo"]; return `<i class="${r[2]}">${DIBUJOS[r[1]]}</i>`; };
+const dibujoG = n => `<i class="gris">${DIBUJOS[(GASTOS.find(g => g[0] === n) || GASTOS[6])[2]]}</i>`;
+const TIJERA = `<svg width="40" height="40" viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" aria-hidden="true"><g class="hoja-a"><circle cx="12" cy="36" r="6"/><path d="M16 31L36 8"/></g><g class="hoja-b"><circle cx="36" cy="36" r="6"/><path d="M32 31L12 8"/></g></svg>`;
+const VISTO = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="trazo" d="M5 13l4.5 4.5L19 7.5"/></svg>';
+const BRILLOS = `<span class="brillos" aria-hidden="true">${[[34, -104, 18, "#D0147B"], [58, -58, 11, "#FF9BD0"], [-26, -112, 11, "#2F4254"], [-70, -96, 9, "#FF9BD0"], [8, -132, 8, "#1B1220"]].map(([x, y, t, c]) => `<u style="--x:${x}px;--y:${y}px;--t:${t}px;--c:${c}"></u>`).join("")}</span>`;
+const TONOS = {
+  servicio: [["0", "#C4106F"], [".3", "#D6167F"], [".55", "#C4106F"], [".8", "#DB1683"], [".886", "#A9126A"], [".953", "#2A1626"], ["1", "#1B1220"]],
+  gasto: [["0", "#33577B"], [".3", "#3F6C99"], [".55", "#33577B"], [".8", "#3F6C99"], [".9", "#2A4A6C"], ["1", "#1B3350"]],
+  dia: [["0", "#1B1220"], [".3", "#33202F"], [".55", "#1B1220"], [".8", "#33202F"], ["1", "#1B1220"]]
+};
+const HEBRAS = `<g fill="none" stroke="#fff" stroke-linecap="round"><path stroke-opacity=".2" stroke-width="2" d="M-1404 60C-1200 20 -1040 110 -840 70S-480 20 -300 60S-90 56 -20 62C60 70 120 92 190 82S270 40 312 46"/><path stroke-opacity=".14" stroke-width="3" d="M-1404 190C-1180 210 -1010 170 -800 196S-420 186 -250 204S-80 206 -20 196C60 176 130 190 200 208S300 224 340 206"/><path stroke-opacity=".16" stroke-width="1.6" d="M-1404 100C-1180 60 -1040 130 -840 100S-480 50 -300 84S-90 74 -20 78C70 84 130 108 204 94S262 66 286 70"/><path stroke-opacity=".12" stroke-width="2.4" d="M-1404 -10C-1200 -60 -960 40 -720 -10S-420 -40 -290 20S-80 110 60 124S230 132 300 112"/><path stroke-opacity=".12" stroke-width="2" d="M-1404 154C-1200 176 -1010 128 -820 158S-470 140 -300 160S-60 158 60 150S180 162 250 158"/></g>`;
+document.getElementById("melenas").innerHTML = Object.entries(TONOS).map(([n, t]) => `<div class="melena ${n}"><svg class="base" viewBox="-1404 -260 1794 520"><defs><linearGradient id="m-${n}" x1="-1404" x2="345" y1="110" y2="130" gradientUnits="userSpaceOnUse">${t.map(x => `<stop offset="${x[0]}" stop-color="${x[1]}"/>`).join("")}</linearGradient></defs><path fill="url(#m-${n})" d="${CUERPO}"/><path fill="#fff" d="M-70 230C20 200 110 190 176 200C110 198 44 208 -70 230Z"/></svg><svg class="hebras" viewBox="-1404 -260 1794 520">${HEBRAS}</svg></div>`).join("");
+
+// ---------- navegación ----------
+let B = null;         // anotación en curso
+let monto = "", fresco = false;
+let lotes = {};       // pagos hechos en esta pantalla, para poder deshacer
+let bloqueo = 0, salto = null, instalar = null;
+const quieto = matchMedia("(prefers-reduced-motion: reduce)");
+const PARTES = [["inicio", "Servicios", D_('<circle cx="12" cy="36" r="6"/><path d="M16 31L36 8M32 31L12 8"/><circle cx="36" cy="36" r="6"/>'), "#D0147B"], ["gastos", "Gastos", DIBUJOS.bolso, "#33577B"], ["midia", "Mi día", DIBUJOS.dia, "#1B1220"]];
+const lugarDe = v => PARTES.findIndex(x => x[0] === v);
+const GASTO = new Set(["gastos", "queGasto", "listoGasto", "detalleGasto", "borrarGasto"]), DIA = new Set(["midia", "lista", "contar", "contado", "diferencia", "pagos", "mas", "conexion", "conectar"]);
+const COLOR = { servicio: "#D0147B", gasto: "#33577B", dia: "#1B1220" };
+// En qué tramo de la cabellera está cada pantalla: 1 son las puntas y 3 lo más cerca del rostro
+const TRAMO = { servicio: 1, quien: 2, precio: 3, gastos: 1, queGasto: 2, midia: 1, contar: 2, contado: 3, diferencia: 3, pagos: 3 };
+let ahora = { v: "inicio", p: {} };
+function ir(v, p = {}, reemplazar = false, dir = "") { history[reemplazar ? "replaceState" : "pushState"]({ v, p }, ""); pintar(v, p, dir || (v === "inicio" ? "volver" : "ir")); bloqueo = Date.now() + 300; }
+addEventListener("popstate", e => { const s = e.state || { v: "inicio", p: {} }; pintar(s.v, s.p, "volver"); });
+let pasoAntes = 0;
+function pintar(v, p, dir = "") {
+  if (["quien", "precio", "pago", "nota", "cuando"].includes(v) && !B || !VISTAS[v]) { v = "inicio"; p = {}; }
+  ahora = { v, p };
+  const g = GASTO.has(v) || (B && B.gasto && ["precio", "pago", "nota", "cuando"].includes(v)), tema = g ? "gasto" : DIA.has(v) ? "dia" : "servicio", n = lugarDe(v);
+  app.dataset.dir = dir; marco.dataset.tema = tema; marco.toggleAttribute("data-nav", n >= 0);
+  app.className = v === "precio" || v === "contado" ? "monta" : ""; app.innerHTML = VISTAS[v](p);
+  if (n >= 0) { const m = document.getElementById("marca"); m.style.transform = `translateX(${n * 100}%)`; m.firstChild.style.backgroundColor = PARTES[n][3];
+    document.querySelectorAll("#barra button").forEach((b, i) => i === n ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")); }
+  document.querySelector('meta[name="theme-color"]').content = app.querySelector(".portada") ? "#FFFFFF" : COLOR[tema];
+  colocar(); animar(); scrollTo(0, 0);
+  const campo = app.querySelector("[data-foco]"); (campo || app).focus({ preventScroll: true });
+}
+const repintar = () => pintar(ahora.v, ahora.p);
+/** Lleva la cabellera hasta la pantalla actual. La transición es de CSS, así que no depende de JavaScript. */
+function colocar() {
+  const W = marco.clientWidth, e = W / 390, cara = app.querySelector(".portada"), t = app.querySelector(".tope");
+  const x = cara ? 0 : 4.6 - (TRAMO[ahora.v] || 2), y = cara ? cara.offsetTop : t ? t.offsetTop + t.offsetHeight + 12 - 210 * e : 0;
+  document.querySelectorAll(".melena svg").forEach(s => { s.style.width = 1794 * e + "px"; s.style.height = 520 * e + "px"; s.style.transform = `translate(${x * W - 1404 * e}px, ${y - 260 * e}px)`; });
+}
+addEventListener("resize", colocar); if (document.fonts) document.fonts.ready.then(colocar);
+const visto = {};
+function animar() {
+  const m = app.querySelector(".mechon .lleno"), paso = m ? +m.dataset.p : 0;
+  if (m) { const de = 100 - pasoAntes * 100, a = 100 - paso * 100; m.style.strokeDashoffset = a; if (!quieto.matches) m.animate([{ strokeDashoffset: de }, { strokeDashoffset: a }], { duration: 420, easing: "cubic-bezier(.23,1,.32,1)" }); }
+  pasoAntes = paso;
+  // lo que tocó viaja hasta el encabezado, para que vea qué quedó elegido
+  const meta = salto && [...app.querySelectorAll(".elegido i")].pop();
+  if (meta && !quieto.matches) { const a = salto, b = meta.getBoundingClientRect(); meta.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width})` }, { transform: "none" }], { duration: 380, easing: "cubic-bezier(.32,.72,0,1)" }); }
+  salto = null;
+  const t = document.getElementById("total"); if (!t) return;
+  const k0 = t.dataset.k, fin = +t.dataset.t, ini = visto[k0]; visto[k0] = fin;
+  if (ini === undefined || ini === fin || quieto.matches) return; // el total sube solo cuando cambió
+  const t0 = performance.now(); (function sube(n) { const k = Math.min(1, (n - t0) / 650), e = 1 - Math.pow(1 - k, 4); if (!t.isConnected) return; t.textContent = sol(k < 1 ? Math.round(ini + (fin - ini) * e) : fin); if (k < 1) requestAnimationFrame(sube); })(t0);
+}
+
+const ico = (d, c = "currentColor", t = 26, g = 3) => `<svg width="${t}" height="${t}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="${g}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const CHECK = "M5 13l4.5 4.5L19 7.5", ATRAS = "M15 5l-7 7 7 7";
+const btn = (cls, act, txt, extra = "") => `<button type="button" class="${cls}" data-act="${act}" ${extra}>${txt}</button>`;
+const avatar = n => n === DUENA ? `<i class="jefa">${CARA}</i>` : `<i class="${["piel", "corte", "pelo"][Math.max(0, D.ayudantes.indexOf(n)) % 3]}" aria-hidden="true">${esc([...n][0].toUpperCase())}</i>`;
+/** Encabezado sobre la cabellera: volver, lo elegido hasta ahora y el mechón que marca el avance. */
+const tope = (t, h1, { paso = 0, sub = "", mas = "" } = {}) => `<div class="tope"><div class="cabeza">${btn("volver", "atras", ico(ATRAS), 'aria-label="Volver"')}${t.startsWith("<") ? t : `<span class="tenue">${t}</span>`}${paso ? `<svg class="mechon" viewBox="0 0 160 26" preserveAspectRatio="none" fill="none" stroke-width="8" stroke-linecap="round" aria-hidden="true"><path stroke="#fff" stroke-opacity=".3" d="M6 16C34 0 56 4 80 13S130 24 154 8"/><path class="lleno" data-p="${paso}" pathLength="100" stroke-dasharray="100 200" stroke="#fff" d="M6 16C34 0 56 4 80 13S130 24 154 8"/></svg>` : ""}</div><h1>${h1}</h1>${sub ? `<p class="tenue">${sub}</p>` : ""}${mas}</div>`;
+const elegido = () => B.gasto ? `<span class="elegido">${dibujoG(B.tipo)}<span>${esc(B.tipo)}${delOtro()}</span></span>`
+  : `<span class="elegido">${dibujo(B.servicio)}${B.persona && servicio(B.servicio).pct ? avatar(B.persona) : ""}<span>${esc(B.servicio)}${B.persona && servicio(B.servicio).pct ? `<small>${esc(B.persona)}</small>` : ""}${delOtro()}</span></span>`;
+const delOtro = () => B.fecha && B.fecha !== hoy() && !B.id ? `<small>${esc(dia(B.fecha))}</small>` : "";
+const fila = (a, b, m, cls = "") => `<div class="fila"><span>${a}${b ? `<small>${b}</small>` : ""}</span><span class="monto ${cls}">${m}</span></div>`;
+
+const TODO = () => [...D.regs, ...D.gastos, ...D.cierres];
+const malos = () => TODO().filter(x => x.malo);
+const pendientes = () => TODO().filter(x => !x.enviado && !x.malo).length + D.nuevas.length;
+let fallo = "", causa = "";
+function estado() {
+  const n = pendientes();
+  if (!D.url) return ["local", "Sin conectar"];
+  if (malos().length) return ["espera", "Revisa " + (malos().length === 1 ? "1 dato" : malos().length + " datos")];
+  if (fallo && n) return ["espera", fallo];
+  if (n) return ["espera", (navigator.onLine ? "Enviando " : "Sin internet. Por enviar: ") + n];
+  return ["ok", "Todo enviado"];
+}
+const pastilla = () => { const [c, t] = estado(); if (VISTA) return ""; return btn("estado " + c, "conexion", (c === "ok" ? ico(CHECK, "currentColor", 20) : "") + `<span>${esc(t)}</span>`, 'id="estado"'); };
+const notaGuardado = () => { const [c] = estado(); const t = { ok: "Ya está en la hoja de cálculo.", local: "Quedó guardado en este celular.",
+  espera: "Quedó guardado en este celular. Se enviará solo cuando haya internet." }[c]; return `<p class="nota centro ${c}" id="nota">${t}</p>`; };
+function refrescarEstado() {
+  const e = document.getElementById("estado"); if (e) e.outerHTML = pastilla();
+  const n = document.getElementById("nota"); if (n) n.outerHTML = notaGuardado();
+}
+const verMonto = () => monto ? sol(+monto) : "S/ 0";
+const caja = () => `<div class="caja ${monto ? "" : "vacia"}" id="monto" aria-live="polite">${verMonto()}</div>`;
+const teclado = () => `<div class="teclas">${["1", "2", "3", "4", "5", "6", "7", "8", "9", ".50", "0"].map(k => btn("", "tecla", k, `data-k="${k}"`)).join("")}${btn("texto", "tecla", "Borrar", 'data-k="x"')}</div>`;
+// Lo que suele cobrar o pagar por lo mismo, para no escribirlo de nuevo
+function habituales(l, n) { const m = new Map(); l.filter(r => !r.anulado && (r.servicio || r.tipo) === n).slice(-40).forEach(r => { const v = r.precio || r.monto; m.set(v, (m.get(v) || 0) + 1); }); return [...m].sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]).sort((a, b) => a - b); }
+const EFECTIVO = DIBUJOS.billete, YAPE = DIBUJOS.celular;
+const conQue = d => ({ Yape: "Por Yape", Aparte: "Con otro dinero" }[d] || "En efectivo");
+
+function semana() { // siete mechones que crecen con lo cobrado; hoy es el último
+  const f = Array.from({ length: 7 }, (_, i) => mover(hoy(), i - 6)), v = f.map(x => suma(delDia(x), r => r.precio)), max = Math.max(...v, 1);
+  return `<div><div class="arriba" style="min-height:0;margin-bottom:10px"><h2>Tus últimos 7 días</h2><b class="monto">${sol(suma(v, x => x))}</b></div><div class="semana">${f.map((x, i) => { const h = v[i] ? 22 + 78 * v[i] / max : 9, d = i === 6 ? "Hoy" : mayus(aFecha(x).toLocaleDateString("es-PE", { weekday: "short" }).slice(0, 3));
+    return btn(i === 6 ? "hoy" : "", "verDia", `<svg viewBox="0 0 40 100" preserveAspectRatio="none" style="height:${h.toFixed(0)}px;--n:${i}${v[i] ? "" : ";fill:#C9D1DA"}" aria-hidden="true"><path d="M5 0H35C40 30 28 44 33 68C35 82 27 94 20 100C18 88 8 80 11 62C15 42 1 30 5 0Z"/></svg><span>${Math.round(v[i])}</span><small>${d}</small>`, `data-f="${x}" aria-label="${esc(dia(x))}: ${sol(v[i])}"`); }).join("")}</div><p class="tenue" style="margin-top:8px">Toca un día para ver lo anotado.</p></div>`;
+}
+
+const VISTAS = {
+  inicio() {
+    const f = hoy(), c = cuentas(f), ult = D.regs.filter(r => !r.anulado && r.fecha === f).slice(-3).reverse();
+    const dias = new Set([...D.regs, ...D.gastos].filter(r => !r.anulado && r.fecha < f && r.fecha >= mover(f, -7)).map(r => r.fecha)), olvido = [...dias].filter(x => !cerrado(x)).sort().pop();
+    return `<div class="arriba">${MARCA}${pastilla()}</div>
+      ${danado ? '<p class="nota error">No pude leer lo guardado antes en este celular. Avisa a quien te ayuda con la hoja antes de seguir.</p>' : ""}
+      <div class="portada"><div><h1>Hola, ${DUENA}</h1><p class="total" id="total" data-k="s${f}" data-t="${c.total}">${sol(c.total)}</p><p>cobrados hoy${c.n ? " en " + cuantos(c.n) : ""}</p></div></div>
+      ${btn("principal enorme", "anotar", TIJERA + "Anotar servicio")}
+      ${olvido ? `<div class="nota espera centro">Te faltó cerrar ${esc(dia(olvido))}.<div style="height:10px"></div>${btn("segundo", "cerrar", "Cerrar ese día", `data-f="${olvido}" style="background:#fff"`)}</div>` : ""}
+      ${instalar ? btn("segundo", "instalar", "Poner en la pantalla del celular") : ""}
+      ${ult.length ? `<div><p class="tenue">Lo último. Toca para corregir.</p><div class="lista">${ult.map(filaReg).join("")}</div></div>` : D.regs.length ? "" : '<p class="tenue centro">Cuando termines un servicio, toca el botón. Son tres toques.</p>'}`;
+  },
+  gastos() {
+    const f = hoy(), c = cuentas(f), l = D.gastos.filter(g => !g.anulado), mes = suma(l.filter(g => g.fecha.slice(0, 7) === f.slice(0, 7)), g => g.monto), ult = l.slice().sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora)).slice(-4).reverse();
+    return `<div class="tope"><h1 style="font-size:22px">Gastaste hoy</h1><p class="total" id="total" data-k="g${f}" data-t="${c.gastos}">${sol(c.gastos)}</p><p class="tenue">${sol(mes)} en todo el mes</p></div>
+      ${btn("principal", "anotarGasto", "Anotar gasto")}
+      ${ult.length ? `<div><p class="tenue">Lo último. Toca para corregir.</p><div class="lista">${ult.map(filaGasto).join("")}</div></div>` : '<p class="tenue centro">Anota aquí lo que compras o pagas para el salón: tintes, alquiler, luz. El pago a tus ayudantes no va aquí, ya se descuenta solo.</p>'}`;
+  },
+  midia() {
+    const f = hoy(), c = cuentas(f), z = cerrado(f), hay = c.n || c.ng, debe = suma(debidos(), r => r.ayudante);
+    const p = [["Te queda", c.queda, "#1B7547"], ["Ayudantes", c.ayud, "#1B1220"], ["Gastos", c.gastos, "#33577B"]];
+    return `<div class="tope"><div class="arriba" style="flex-wrap:nowrap"><p class="tenue">${mayus(aFecha(f).toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "long" }).replace(",", ""))}</p>${btn("estado", "mas", "Ajustes", 'style="background:rgb(255 255 255 / .2)"')}</div><h1 style="font-size:22px">${c.queda < 0 ? "Hoy salió más de lo que entró" : "Te queda hoy"}</h1><p class="total" id="total" data-k="q${f}" data-t="${Math.abs(c.queda)}">${sol(Math.abs(c.queda))}</p><p class="tenue">${hay ? `de ${sol(c.total)} cobrados en ${cuantos(c.n)}` : "Todavía no anotaste nada"}</p></div>
+      ${hay ? `<div>${c.total && c.queda > 0 ? `<div class="reparto" aria-hidden="true">${p.filter(x => x[1] > 0).map(x => `<span style="flex:${x[1]};background:${x[2]}"></span>`).join("")}</div>` : ""}<div class="partes">${p.slice(c.queda < 0 ? 1 : 0).map(x => `<div style="--c:${x[2]}"><span>${x[0]}</span><b>${sol(x[1])}</b></div>`).join("")}</div></div>` : ""}
+      ${hay ? btn("principal", "cerrar", z ? "Ver el día cerrado" : "Cerrar el día", `data-f="${f}"`) : ""}
+      ${debe ? btn("segundo", "pagosSolo", `Pagar a ayudantes: ${sol(debe)}`) : ""}
+      ${semana()}`;
+  },
+  // ---------- anotar ----------
+  servicio(p) {
+    const l = p.todos ? D.servicios : D.servicios.slice(0, 8), masS = !p.todos && D.servicios.length > 8, f = B && B.fecha && !B.id && B.fecha !== hoy();
+    return tope(B && B.id ? "Corregir" : f ? ("De " + esc(dia(B.fecha))).replace("De el ", "Del ") : "Paso 1", "¿Qué servicio fue?", { paso: B && B.id ? 0 : .33 }) + `<div class="burbujas">${l.map((s, i) => btn("burbuja" + (/\S{12}/.test(s.nombre) ? " larga" : ""), "elegir", `${dibujo(s.nombre)}<span>${esc(s.nombre)}</span>${s.precio ? `<small>${sol(s.precio)}</small>` : ""}`, `data-n="${esc(s.nombre)}" style="--n:${Math.min(i, 9)}"`)).join("")}${masS ? btn("burbuja", "todos", `<i class="pelo">${DIBUJOS.otro}</i><span>Ver más</span>`, 'style="--n:8"') : ""}</div>`;
+  },
+  quien() {
+    return tope(elegido(), "¿Quién lo hizo?", { paso: B.id ? 0 : .66 }) + `<div class="gente">${btn("burbuja yo", "persona", `<i class="jefa">${CARA}</i><span>Yo, ${DUENA}</span>`, `data-n="${DUENA}"`)}${D.ayudantes.map((a, i) => btn("burbuja", "persona", `${avatar(a)}<span>${esc(a)}</span>`, `data-n="${esc(a)}" style="--n:${i + 1}"`)).join("")}</div>
+      <div class="resto"></div>${btn("segundo", "agregar", "Agregar ayudante")}`;
+  },
+  queGasto() {
+    return tope(B && B.id ? "Corregir" : "Paso 1", "¿En qué gastaste?", { paso: B && B.id ? 0 : .5 }) + `<div class="burbujas">${GASTOS.map(([n, t, d], i) => btn("burbuja" + (/\S{12}/.test(t) ? " larga" : ""), "tipoGasto", `<i class="gris">${DIBUJOS[d]}</i><span>${t}</span>`, `data-n="${n}" style="--n:${i}"`)).join("")}</div>`;
+  },
+  precio() { // el botón que guarda también dice cómo le pagaron: no es un paso más y no se puede saltar
+    const hab = B.gasto ? habituales(D.gastos, B.tipo) : servicio(B.servicio).precio ? [] : habituales(D.regs, B.servicio);
+    return tope(elegido(), `<span id="pregunta">${B.gasto ? "¿Cuánto costó?" : "¿Cuánto cobraste?"}</span>`, { paso: B.id ? 0 : 1, mas: caja() }).replace("<h1>", '<h1 style="font-size:23px">')
+      + (hab.length ? `<div class="rapidos" role="group" aria-label="Montos de otras veces">${hab.map(x => btn("", "rapido", sol(x), `data-m="${x}"`)).join("")}</div>` : "") + teclado() + `<div class="resto"></div>`
+      + (B.id ? btn("principal", "guardar", "Guardar") : `<p class="centro como">${B.gasto ? "¿Con qué pagaste?" : "¿Cómo te pagó?"}</p><div class="cobro${B.gasto ? " tres" : ""}" style="margin-top:-8px">${btn("", "guardar", EFECTIVO + "Efectivo", 'data-p="Efectivo"')}${btn("", "guardar", YAPE + "Yape", 'data-p="Yape"')}${B.gasto ? btn("", "guardar", DIBUJOS.bolso + "Otro dinero", 'data-p="Aparte"') : ""}</div>`);
+  },
+  listo(p) {
+    const r = reg(p.id), f = r.fecha, c = cuentas(f), pasado = f !== hoy();
+    return `<div class="portada" style="margin-top:0"><div><h1 class="hecho">${VISTO}Anotado</h1><p class="total" id="total" data-k="s${f}" data-t="${c.total}">${sol(c.total)}</p><p>cobrados ${esc(dia(f))}</p></div>${BRILLOS}</div>
+      <div class="fila" style="font-size:21px">${dibujo(r.servicio)}<span>${esc(r.servicio)}<small>${r.ayudante ? `A ${esc(r.persona)} le tocan ${sol(r.ayudante)}` : "Lo hiciste tú"}<br>${conQue(r.pago)}</small></span><span class="monto">${sol(r.precio)}</span></div>
+      ${notaGuardado()}<div class="resto"></div>${btn("principal", "anotar", pasado ? "Anotar otro de ese día" : "Anotar otro", pasado ? `data-f="${f}"` : "")}
+      ${r.servicio === "Otro" && !r.nota ? btn("segundo", "cambiaNota", "Escribir qué fue", `data-id="${r.id}"`) : btn("segundo", "repetir", `Repetir ${esc(r.servicio)}${r.ayudante ? " con " + esc(r.persona) : ""}`, `data-id="${r.id}"`)}
+      <div class="dos">${btn("segundo", "detalle", "Corregir", `data-id="${r.id}"`)}${pasado ? btn("segundo", "verDia", "Ver ese día", `data-f="${f}"`) : btn("segundo", "inicio", "Ir al inicio")}</div>`;
+  },
+  listoGasto(p) {
+    const g = gasto(p.id), f = g.fecha, c = cuentas(f), pasado = f !== hoy();
+    return `<div class="portada" style="margin-top:0"><div><h1 class="hecho">${VISTO}Gasto anotado</h1><p class="total" id="total" data-k="g${f}" data-t="${c.gastos}">${sol(c.gastos)}</p><p>gastados ${esc(dia(f))}</p></div>${BRILLOS}</div>
+      <div class="fila" style="font-size:21px">${dibujoG(g.tipo)}<span>${esc(g.tipo)}<small>${conQue(g.de)}</small></span><span class="monto azul">${sol(g.monto)}</span></div>
+      ${notaGuardado()}<div class="resto"></div>${btn("principal", "inicio", "Volver a servicios", 'style="background:#D0147B"')}
+      ${g.tipo === "Otro gasto" && !g.nota ? btn("segundo", "notaGasto", "Escribir qué fue", `data-id="${g.id}"`) : ""}<div class="dos">${btn("segundo", "detalleGasto", "Corregir", `data-id="${g.id}"`)}${btn("segundo", "anotarGasto", "Otro gasto", pasado ? `data-f="${f}"` : "")}</div>`;
+  },
+  // ---------- corregir ----------
+  detalle(p) {
+    const r = reg(p.id), id = `data-id="${esc(r.id)}"`, f = (t, v, a, b = "Cambiar") => `<div class="fila"><span><small>${t}</small>${v}</span>${a ? btn("chico", a, b, id) : ""}</div>`;
+    return tope("Corregir", "¿Qué está mal?") + (r.malo ? '<p class="nota error">La hoja no aceptó esta anotación. Corrige el dato o bórrala.</p>' : "") + `<div class="lista">${f("Servicio", esc(r.servicio), "cambiaServicio")}${f("Lo hizo", esc(r.persona), servicio(r.servicio).pct ? "cambiaQuien" : "")}${f("Cobraste", sol(r.precio), "cambiaPrecio")}${f("Te pagó", conQue(r.pago), "cambiaPago")}${f("Cuándo", mayus(esc(dia(r.fecha))) + (r.hora ? ", " + r.hora : ""), "cambiaDia")}${f("Nota", r.nota ? esc(r.nota) : "Sin nota", "cambiaNota", r.nota ? "Cambiar" : "Escribir")}</div>
+      ${r.pagado && r.ayudante ? `<p class="nota espera">Ya le pagaste a ${esc(r.persona)} por este servicio. Si lo cambias, revisa ese pago.</p>` : ""}
+      <div class="resto"></div>${btn("principal", "inicio", "Está bien así")}${btn("segundo mal", "preguntaBorrar", "Borrar esta anotación", id)}`;
+  },
+  detalleGasto(p) {
+    const g = gasto(p.id), id = `data-id="${esc(g.id)}"`, f = (t, v, a, b = "Cambiar") => `<div class="fila"><span><small>${t}</small>${v}</span>${btn("chico", a, b, id)}</div>`;
+    return tope("Corregir gasto", "¿Qué está mal?") + (g.malo ? '<p class="nota error">La hoja no aceptó este gasto. Corrige el dato o bórralo.</p>' : "") + `<div class="lista">${f("Gasto", esc(g.tipo), "cambiaTipo")}${f("Costó", sol(g.monto), "cambiaMonto")}${f("Pagaste", conQue(g.de), "cambiaOrigen")}${f("Cuándo", mayus(esc(dia(g.fecha))) + (g.hora ? ", " + g.hora : ""), "diaGasto")}${f("Nota", g.nota ? esc(g.nota) : "Sin nota", "notaGasto", g.nota ? "Cambiar" : "Escribir")}</div>
+      <div class="resto"></div>${btn("principal", "irGastos", "Está bien así")}${btn("segundo mal", "preguntaBorrarGasto", "Borrar este gasto", id)}`;
+  },
+  pago() {
+    return tope(elegido(), B.gasto ? "¿Con qué pagaste?" : "¿Cómo te pagó?") + `<div class="dosg">${btn("burbuja", "ponPago", `<i class="${B.gasto ? "gris" : "piel"}">${EFECTIVO}</i><span>Efectivo</span>`, 'data-p="Efectivo"')}${btn("burbuja", "ponPago", `<i class="${B.gasto ? "gris" : "pelo"}">${YAPE}</i><span>Yape</span>`, 'data-p="Yape"')}</div>${B.gasto ? btn("segundo", "ponPago", "Otro dinero, no de lo cobrado", 'data-p="Aparte"') : ""}`;
+  },
+  cuando() {
+    return tope(elegido(), "¿Qué día fue?") + `<div style="display:grid;gap:10px">${Array.from({ length: 8 }, (_, i) => mover(hoy(), -i)).map(f => btn("segundo", "ponDia", mayus(esc(dia(f)).replace(/^el /, "")), `data-f="${f}"${f === B.fecha ? ' style="background:var(--fucsia-claro)" aria-current="date"' : ""}`)).join("")}</div>`;
+  },
+  nota() {
+    return tope(elegido(), B.servicio === "Otro" || B.tipo === "Otro gasto" ? "¿Qué fue?" : "Escribe una nota") + `<form data-form="nota"><label for="not">Algo corto para acordarte</label><input id="not" data-foco maxlength="60" autocomplete="off" enterkeyhint="done" value="${esc(B.nota || "")}"><div style="height:14px"></div><button class="principal">Guardar</button></form>`;
+  },
+  borrar(p) {
+    const r = reg(p.id);
+    return tope("Borrar", `¿Borrar ${esc(r.servicio)} de ${sol(r.precio)}?`, { sub: "Ya no sumará en tus cuentas." }) + `<div class="resto"></div>${btn("principal", "atras", "No, dejarla")}${btn("segundo mal", "borrar", "Sí, borrar", `data-id="${esc(r.id)}"`)}`;
+  },
+  borrarGasto(p) {
+    const g = gasto(p.id);
+    return tope("Borrar", `¿Borrar ${esc(g.tipo)} de ${sol(g.monto)}?`, { sub: "Ya no se restará de tus cuentas." }) + `<div class="resto"></div>${btn("principal", "atras", "No, dejarlo")}${btn("segundo mal", "borrarGasto", "Sí, borrar", `data-id="${esc(g.id)}"`)}`;
+  },
+  ayudante(p) {
+    return tope("Ayudantes", "¿Cómo se llama?") + `<form data-form="ayudante"><label for="nom">Nombre de la ayudante</label><input id="nom" data-foco maxlength="30" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+      <p id="err" class="nota error" hidden style="margin-top:12px"></p><div style="height:14px"></div><button class="principal">Agregar</button></form>
+      ${p.solo && D.ayudantes.length ? `<h2>Ya agregadas</h2><div class="lista">${D.ayudantes.map(a => `<div class="fila">${avatar(a)}<span>${esc(a)}</span></div>`).join("")}</div>` : ""}`;
+  },
+  // ---------- mi día ----------
+  lista(p) {
+    const c = cuentas(p.f), l = [...delDia(p.f), ...gastosDe(p.f)].sort((a, b) => b.hora.localeCompare(a.hora)), pasado = p.f < hoy(), f = `data-f="${p.f}"`;
+    return tope("Lo anotado", mayus(esc(dia(p.f)).replace(/^el /, "")), { sub: `Cobraste ${sol(c.total)}${c.gastos ? " y gastaste " + sol(c.gastos) : ""}` })
+      + (l.length ? `<div><p class="tenue">Toca uno para corregir.</p><div class="lista">${l.map(x => x.tipo ? filaGasto(x) : filaReg(x)).join("")}</div></div>` : `<p class="nota">${p.f < mover(hoy(), -GUARDA_DIAS) ? "Lo de estas fechas se ve en la hoja." : "No hay nada anotado este día."}</p>`)
+      + `<div class="resto"></div>${pasado && l.length && !cerrado(p.f) ? btn("principal", "cerrar", "Cerrar este día", f) : ""}
+      ${pasado ? `<p class="centro">¿Olvidaste algo?</p><div class="dos" style="margin-top:-6px">${btn("segundo", "anotar", "Un servicio", f)}${btn("segundo", "anotarGasto", "Un gasto", f)}</div>` : ""}
+      <div class="dos">${btn("segundo", "verDia", "Día anterior", `data-f="${mover(p.f, -1)}"`)}${pasado ? btn("segundo", "verDia", "Día siguiente", `data-f="${mover(p.f, 1)}"`) : ""}</div>`;
+  },
+  contar(p) {
+    const c = cuentas(p.f), menos = [c.pagado && sol(c.pagado) + " de ayudantes", c.deCaja && sol(c.deCaja) + " de gastos"].filter(Boolean).join(" y ");
+    return tope("Cerrar " + esc(dia(p.f)), "Cuenta tu dinero", { paso: .33, sub: "¿Tienes esto?" }) + `<div class="dosg">
+      <div class="burbuja"><i class="piel">${EFECTIVO}</i><span>En efectivo</span><b>${sol(c.debeEf)}</b></div><div class="burbuja"><i class="pelo">${YAPE}</i><span>En Yape</span><b>${sol(c.debeYa)}</b></div></div>
+      <p class="centro tenue">${menos ? `Ya resté ${menos}. ` : ""}No cuentes el sencillo con el que empezaste.</p>
+      <div class="resto"></div>${btn("principal", "cuadra", "Sí, tengo eso", `data-f="${p.f}"`)}${btn("segundo", "noCuadra", "No, tengo otra cantidad", `data-f="${p.f}"`)}`;
+  },
+  contado(p) {
+    const y = p.e !== undefined;
+    return tope("Cerrar " + esc(dia(p.f)), y ? "¿Cuánto te llegó por Yape?" : "¿Cuánto efectivo tienes?", { paso: y ? .8 : .6, mas: caja() }).replace("<h1>", '<h1 style="font-size:23px">') + teclado() + `<div class="resto"></div>${btn("principal", "comparar", "Seguir", `data-f="${p.f}"${y ? ` data-e="${p.e}"` : ""}`)}`;
+  },
+  diferencia(p) {
+    const c = cuentas(p.f), de = r2(p.e - c.debeEf), dy = r2(p.y - c.debeYa), t = r2(de + dy), h = p.f === hoy(), f = `data-f="${p.f}"`;
+    const como = d => d === 0 ? ["cuadra", "verde"] : d > 0 ? ["sobran " + sol(d), ""] : ["faltan " + sol(-d), "rojo"];
+    return tope("Cerrar " + esc(dia(p.f)), t === 0 ? (de ? "El total cuadra" : "Ahora sí cuadra") : t > 0 ? `Tienes ${sol(t)} de más` : `Te faltan ${sol(-t)}`, { paso: .9 })
+      + `<div class="lista">${[["En efectivo", p.e, c.debeEf, de], ["En Yape", p.y, c.debeYa, dy]].map(x => fila(x[0], `Tienes ${sol(x[1])} de ${sol(x[2])}`, ...como(x[3]))).join("")}</div>
+      <p>${t === 0 ? (de ? "Parece que un pago por Yape quedó como efectivo, o al revés. Puedes corregirlo o cerrar igual." : "Tu dinero es igual a lo anotado.") : t > 0 ? "Quizá te faltó anotar un servicio, o cobraste más de lo que pusiste." : "Quizá pagaste algo y no lo anotaste como gasto, o pusiste un precio más alto."}</p><div class="resto"></div>
+      ${t === 0 && !de ? "" : (t ? btn("principal", t > 0 ? "anotar" : "anotarGasto", t > 0 ? "Anotar lo que falta" : "Anotar un gasto", h ? "" : f) : "") + btn(t ? "segundo" : "principal", "verDia", "Revisar lo anotado", f)}
+      ${btn(t === 0 && !de ? "principal" : "segundo", "cerrarAsi", t === 0 && !de ? "Seguir" : "Cerrar así", `${f} data-e="${p.e}" data-y="${p.y}"`)}`;
+  },
+  pagos(p) {
+    const m = new Map(deudas()); Object.entries(lotes).forEach(([n, l]) => { if (!m.has(n)) m.set(n, l.monto); });
+    return tope(p.f ? "Cerrar " + esc(dia(p.f)) : "Ayudantes", "Paga a tus ayudantes", { paso: p.f ? 1 : 0, sub: m.size ? "Toca cómo le pagaste cuando ya se lo hayas dado." : "" })
+      + (m.size ? `<div>${[...m].sort((a, b) => D.ayudantes.indexOf(a[0]) - D.ayudantes.indexOf(b[0])).map(([n, x]) => { const l = lotes[n], hecho = l && !deudas().some(d => d[0] === n), k = hecho ? l.ids.length : debidos().filter(r => r.persona === n).length;
+        return `<div class="ayud"><div class="fila">${avatar(n)}<span>${esc(n)}<small>${cuantos(k)}</small></span><span class="monto">${sol(x)}</span></div>${hecho ? btn("segundo", "deshacer", `Pagado${l.con === "Yape" ? " por Yape" : " en efectivo"}. Deshacer`, `data-n="${esc(n)}"`) : `<div class="cobro">${btn("", "pagar", EFECTIVO + "Efectivo", `data-n="${esc(n)}" data-p="Efectivo"`)}${btn("", "pagar", YAPE + "Yape", `data-n="${esc(n)}" data-p="Yape"`)}</div>`}</div>`; }).join("")}</div>` : '<p class="nota">No le debes a nadie.</p>')
+      + `<div class="resto"></div>${btn("principal", p.f ? "terminar" : "parte", p.f ? "Terminar" : "Listo", p.f ? `data-f="${p.f}"` : 'data-v="midia"')}`;
+  },
+  cerrado(p) {
+    const c = cuentas(p.f), z = D.cierres.find(x => x.fecha === p.f), debe = suma(debidos(), r => r.ayudante);
+    return `<div class="portada" style="margin-top:0"><div><h1 class="hecho">${VISTO}Día cerrado</h1><p class="total">${sol(Math.abs(c.queda))}</p><p>${c.queda < 0 ? "salieron de más " : "te quedan "}${p.f === hoy() ? "hoy" : "de " + esc(dia(p.f))}</p></div>${BRILLOS}</div>
+      <div class="lista">${fila("Cobraste", cuantos(c.n), sol(c.total))}${c.ayud ? fila("Para ayudantes", "", sol(c.ayud)) : ""}${c.gastos ? fila("Gastos", "", sol(c.gastos), "azul") : ""}${z && z.diferencia ? fila(z.diferencia > 0 ? "Dinero de más" : "Dinero que faltó", "", sol(Math.abs(z.diferencia)), z.diferencia < 0 ? "rojo" : "") : ""}</div>
+      ${debe ? `<p class="nota espera">Todavía debes ${sol(debe)} a tus ayudantes.</p>` : ""}${notaGuardado()}<div class="resto"></div>${btn("principal", "inicio", "Ir al inicio")}
+      <p class="centro tenue">Si llega otra clienta, puedes seguir anotando y cerrar otra vez.</p><div class="piso" aria-hidden="true"><div></div></div>`;
+  },
+  // ---------- ajustes ----------
+  mas() {
+    const fuera = !matchMedia("(display-mode: standalone)").matches;
+    return tope("Mi día", "Ajustes") + `${btn("segundo", "ayudantes", "Ayudantes")}${VISTA ? "" : btn("segundo", "conexion", "Conexión con la hoja")}
+      ${instalar ? btn("segundo", "instalar", "Poner en la pantalla del celular") : ""}${navigator.standalone === false ? '<p class="nota">Para tener el ícono: toca Compartir y luego «Agregar a inicio».</p>' : ""}
+      <div class="resto"></div>${VISTA ? '<p class="tenue centro">Vista previa: guarda solo en este navegador. La versión publicada en GitHub es la que se conecta con la hoja.</p>' : `<p class="tenue centro">Versión ${VERSION}${D.ultimo ? ". Último envío: " + new Date(D.ultimo).toLocaleString("es-PE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : ""}</p>`}`;
+  },
+  conexion() {
+    const c = conex.e, [k, t] = estado(), m = malos(), pide = c === "ok" && !D.regs.length && conex.hay > 0;
+    const tit = { nada: "Sin conectar", probando: "Conectando con la hoja", ok: "Conectado", mal: "No se pudo conectar", trayendo: "Trayendo lo anotado" }[c];
+    const linea = c === "ok" ? `<path stroke="#D0147B" d="M0 34C30 10 60 14 90 30S150 48 180 26"/>` : `<path class="${c === "mal" || c === "nada" ? "" : "uniendo"}" stroke="${c === "mal" ? "#A3201A" : "#A5AFBA"}" stroke-dasharray="${c === "mal" ? "60 60" : "12 14"}" d="M0 34C30 10 60 14 90 30S150 48 180 26"/>`;
+    return tope("Ajustes", tit, { sub: c === "ok" && D.hoja ? "Hoja: " + esc(D.hoja) : "" }) + `<div class="union" aria-hidden="true"><i class="piel">${DIBUJOS.celular}</i><svg viewBox="0 0 180 60" preserveAspectRatio="none" fill="none" stroke-width="8" stroke-linecap="round">${linea}</svg><i class="${c === "ok" ? "corte" : "pelo"}">${DIBUJOS.hoja}</i></div>
+      <p class="nota ${c === "ok" ? "ok" : c === "mal" ? "error" : ""}" role="status">${{ nada: "Lo que anotas se guarda solo en este celular. Abre aquí el enlace que se crea en la hoja, o pégalo.", probando: "Un momento.", trayendo: "Un momento.",
+        ok: conex.t || (pide ? `La hoja ya tiene ${conex.hay} servicios anotados. Puedes traerlos a este celular.` : k === "ok" ? "Todo está en la hoja. Lo que anotes llegará solo." : esc(t)), mal: esc(AYUDA[causa] || AYUDA.red) }[c]}</p>
+      ${m.length ? `<div><p>La hoja no aceptó esto. Toca para corregir.</p><div class="lista">${m.filter(x => x.precio || x.monto).map(x => x.tipo ? filaGasto(x) : filaReg(x)).join("")}</div></div>` : ""}<div class="resto"></div>
+      ${c === "ok" ? (pide ? btn("principal", "traer", "Traer lo anotado") + btn("segundo", "inicio", "Empezar de cero") : btn("principal", "inicio", "Ir a anotar") + btn("segundo", "traer", "Recuperar lo anotado")) : ""}
+      ${c === "mal" ? btn("principal", "probar", "Probar otra vez") + btn("segundo", "inicio", "Seguir anotando") : ""}${c === "nada" || c === "mal" ? btn(c === "nada" ? "principal" : "segundo", "conectar", "Pegar el enlace") : ""}`;
+  },
+  conectar() {
+    return tope("Conexión", "Pega el enlace", { sub: "Sale en la hoja de Google, en el menú «Registro del salón»." }) + `<form data-form="conectar"><label for="enl">Enlace de conexión</label><input id="enl" data-foco autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done"><p id="err" class="nota error" hidden style="margin-top:12px"></p><div style="height:14px"></div><button class="principal">Conectar</button></form>`;
+  }
+};
+const filaReg = r => `<button type="button" class="fila" data-act="detalle" data-id="${esc(r.id)}">${dibujo(r.servicio)}<span>${esc(r.servicio)}<small>${[r.hora, esc(r.persona), porYape(r.pago) && "Yape", r.nota && esc(r.nota)].filter(Boolean).join(", ")}</small></span><span class="monto">${sol(r.precio)}</span></button>`;
+const filaGasto = g => `<button type="button" class="fila" data-act="detalleGasto" data-id="${esc(g.id)}">${dibujoG(g.tipo)}<span>${esc(g.tipo)}<small>${[g.fecha === hoy() ? g.hora : mayus(esc(dia(g.fecha)).replace(/^el /, "")), g.nota && esc(g.nota)].filter(Boolean).join(", ")}</small></span><span class="monto azul">− ${sol(g.monto)}</span></button>`;
+
+// ---------- acciones ----------
+const sinEspacio = () => { app.insertAdjacentHTML("afterbegin", '<p class="nota error" role="alert">No se pudo guardar. El celular está lleno o en modo incógnito. Anótalo en papel.</p>'); colocar(); scrollTo(0, 0); };
+const vibra = () => { if (navigator.vibrate) navigator.vibrate(35); };
+function aPrecio(v) { monto = v ? String(v) : ""; if (/\.5$/.test(monto)) monto += "0"; fresco = true; ir("precio"); }
+function corregir(cambio) { // aplica un cambio puntual a una anotación o un gasto que ya existe
+  const g = B.gasto, x = g ? gasto(B.id) : reg(B.id), antes = JSON.stringify(x); Object.assign(x, cambio); if (!g) repartir(x); tocar(x);
+  if (!guardar()) { Object.assign(x, JSON.parse(antes)); return sinEspacio(); }
+  B = null; enviar(); ir(g ? "detalleGasto" : "detalle", { id: x.id });
+}
+const editar = (v, g) => d => { B = g ? { gasto: 1, ...gasto(d.id) } : { ...reg(d.id) }; v === "precio" ? aPrecio(g ? B.monto : B.precio) : ir(v, v === "servicio" ? { todos: 1 } : {}); };
+function cerrarDia(f, e, y) {
+  const c = cuentas(f), i = D.cierres.findIndex(x => x.fecha === f), z = i < 0 ? { id: "cierre-" + f, fecha: f } : D.cierres[i];
+  Object.assign(z, { hora: horaYa(), n: c.n, total: c.total, enYape: c.enYape, esperado: c.esperado, contado: r2(e + y), diferencia: r2(e + y - c.esperado), ayudantes: c.ayud, gastos: c.gastos, queda: c.queda, debeEf: c.debeEf, hayEf: e, debeYa: c.debeYa, hayYa: y }); tocar(z);
+  if (i < 0) D.cierres.push(z);
+  if (!guardar()) return sinEspacio();
+  vibra(); enviar(); lotes = {}; deudas().length ? ir("pagos", { f }) : ir("cerrado", { f });
+}
+function ponMonto() { const c = document.getElementById("monto"), q = document.getElementById("pregunta"); c.textContent = verMonto(); c.classList.toggle("vacia", !monto); if (q && +monto > 0) q.textContent = B.gasto ? "¿Cuánto costó?" : "¿Cuánto cobraste?"; }
+function faltaMonto() { // un botón apagado no explica nada; este dice qué falta
+  const q = document.getElementById("pregunta"), c = document.getElementById("monto"); if (q) q.textContent = "Primero pon el precio";
+  if (!quieto.matches) c.animate([0, -9, 8, -5, 3, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 300, easing: "ease-out" });
+}
+const ACC = {
+  atras: () => history.length > 1 ? history.back() : ir("inicio"),
+  inicio: () => { B = null; ir("inicio"); },
+  parte: d => { B = null; if (d.v !== ahora.v) ir(d.v, {}, false, lugarDe(ahora.v) > lugarDe(d.v) ? "volver" : "ir"); },
+  irGastos: () => { B = null; ir("gastos"); },
+  anotar: d => { B = d.f ? { fecha: d.f } : {}; ir("servicio"); },
+  repetir: d => { const r = reg(d.id); B = { servicio: r.servicio, persona: r.persona }; if (r.fecha !== hoy()) B.fecha = r.fecha; aPrecio(r.precio); },
+  anotarGasto: d => { B = d.f ? { gasto: 1, fecha: d.f } : { gasto: 1 }; ir("queGasto"); },
+  tipoGasto: d => { B = B && B.gasto ? B : { gasto: 1 }; if (B.id) return corregir({ tipo: d.n }); B.tipo = d.n; aPrecio(null); },
+  todos: () => ir("servicio", { todos: 1 }, true),
+  elegir: d => { B = B && !B.gasto ? B : {}; if (B.id) return corregir({ servicio: d.n });
+    B.servicio = d.n; delete B.persona; const s = servicio(d.n); if (s.pct) return ir("quien"); B.persona = DUENA; aPrecio(s.precio); },
+  persona: d => { if (B.id) return corregir({ persona: d.n }); B.persona = d.n; aPrecio(servicio(B.servicio).precio); },
+  agregar: () => ir("ayudante"),
+  ayudantes: () => { B = null; ir("ayudante", { solo: 1 }); },
+  tecla: d => {
+    if (d.k === "x") monto = fresco ? "" : monto.includes(".") ? monto.split(".")[0] : monto.slice(0, -1);
+    else if (d.k === ".50") monto = monto.includes(".") ? monto.split(".")[0] : (monto || "0") + ".50";
+    else { if (fresco || monto === "0") monto = ""; if (monto.includes(".")) monto = monto.split(".")[0]; if (monto.length < 5) monto += d.k; }
+    fresco = false; ponMonto();
+  },
+  rapido: d => { monto = String(d.m); if (/\.5$/.test(monto)) monto += "0"; fresco = true; ponMonto(); },
+  guardar: d => {
+    if (!B) return; if (!(+monto > 0)) return faltaMonto();
+    const v = r2(+monto), g = B.gasto; if (B.id) return corregir(g ? { monto: v } : { precio: v });
+    const f = B.fecha || hoy(), base = { id: nuevoId(), fecha: f, hora: f === hoy() ? horaYa() : "" }, l = g ? D.gastos : D.regs;
+    const x = g ? { ...base, tipo: B.tipo, monto: v, de: d.p } : { ...base, servicio: B.servicio, persona: B.persona, precio: v, pago: d.p, pagado: false };
+    if (!g) repartir(x); tocar(x); l.push(x); if (!guardar()) { l.pop(); return sinEspacio(); }
+    B = null; vibra(); ir(g ? "listoGasto" : "listo", { id: x.id }, true); enviar(); refrescarEstado();
+  },
+  detalle: d => ir("detalle", { id: d.id }), detalleGasto: d => ir("detalleGasto", { id: d.id }),
+  cambiaServicio: editar("servicio"), cambiaQuien: editar("quien"), cambiaPrecio: editar("precio"), cambiaPago: editar("pago"), cambiaDia: editar("cuando"), cambiaNota: editar("nota"),
+  cambiaTipo: editar("queGasto", 1), cambiaMonto: editar("precio", 1), cambiaOrigen: editar("pago", 1), diaGasto: editar("cuando", 1), notaGasto: editar("nota", 1),
+  ponPago: d => corregir(B.gasto ? { de: d.p } : { pago: d.p }),
+  ponDia: d => corregir(d.f === B.fecha ? {} : { fecha: d.f, hora: d.f === hoy() ? horaYa() : "" }),
+  preguntaBorrar: d => ir("borrar", { id: d.id }), preguntaBorrarGasto: d => ir("borrarGasto", { id: d.id }),
+  borrar: d => { const r = reg(d.id); r.anulado = true; tocar(r); if (!guardar()) { r.anulado = false; return sinEspacio(); } enviar(); ir("inicio"); },
+  borrarGasto: d => { const g = gasto(d.id); g.anulado = true; tocar(g); if (!guardar()) { g.anulado = false; return sinEspacio(); } enviar(); ir("gastos"); },
+  verDia: d => ir("lista", { f: d.f }, ahora.v === "lista", ahora.v === "lista" && d.f < ahora.p.f ? "volver" : "ir"),
+  cerrar: d => cerrado(d.f) ? ir("cerrado", { f: d.f }) : ir("contar", { f: d.f }),
+  cuadra: d => { const c = cuentas(d.f); cerrarDia(d.f, c.debeEf, c.debeYa); },
+  noCuadra: d => { monto = ""; fresco = false; ir("contado", { f: d.f }); },
+  comparar: d => { if (monto === "") return faltaMonto(); const v = +monto; monto = ""; fresco = false; d.e === undefined ? ir("contado", { f: d.f, e: v }) : ir("diferencia", { f: d.f, e: +d.e, y: v }); },
+  cerrarAsi: d => cerrarDia(d.f, +d.e, +d.y),
+  pagosSolo: () => { lotes = {}; ir("pagos"); },
+  pagar: d => { const l = debidos().filter(r => r.persona === d.n); l.forEach(r => { r.pagado = true; r.pagadoFecha = hoy(); r.pagadoCon = d.p; tocar(r); });
+    if (!guardar()) { l.forEach(r => { r.pagado = false; }); return sinEspacio(); }
+    vibra(); lotes[d.n] = { ids: l.map(r => r.id), monto: suma(l, r => r.ayudante), con: d.p }; repintar(); enviar(); },
+  deshacer: d => { D.regs.forEach(r => { if (lotes[d.n].ids.includes(r.id)) { r.pagado = false; delete r.pagadoFecha; delete r.pagadoCon; tocar(r); } }); delete lotes[d.n]; guardar(); repintar(); enviar(); },
+  terminar: d => ir("cerrado", { f: d.f }),
+  mas: () => ir("mas"),
+  conexion: () => { ir("conexion"); if (D.url) probar(); },
+  conectar: () => ir("conectar"),
+  probar: () => probar(), traer: () => traer(),
+  instalar: async () => { const i = instalar; instalar = null; i.prompt(); await i.userChoice; repintar(); }
+};
+marco.addEventListener("click", e => {
+  const b = e.target.closest("[data-act]"); if (!b || b.disabled) return;
+  if (Date.now() < bloqueo) return; // evita el doble toque al cambiar de pantalla
+  salto = null; if (["elegir", "persona", "tipoGasto"].includes(b.dataset.act)) salto = b.querySelector("i").getBoundingClientRect();
+  ACC[b.dataset.act](b.dataset);
+});
+app.addEventListener("submit", e => {
+  e.preventDefault(); const err = document.getElementById("err"), mal = t => { err.textContent = t; err.hidden = false; }, k = e.target.dataset.form;
+  if (k === "nota") return corregir({ nota: document.getElementById("not").value.trim().replace(/\s+/g, " ") });
+  if (k === "ayudante") {
+    const n = document.getElementById("nom").value.trim().replace(/\s+/g, " "); if (!n) return mal("Escribe el nombre.");
+    const igual = x => x.localeCompare(n, "es", { sensitivity: "base" }) === 0;
+    if (igual(DUENA) || D.ayudantes.some(igual)) return mal("Ese nombre ya está. Si es otra persona, agrégale su apellido.");
+    D.ayudantes.push(n); D.nuevas.push(n); if (!guardar()) return sinEspacio(); enviar();
+    return B ? ir("quien", {}, true) : ir("ayudante", { solo: 1 }, true);
+  }
+  if (!conectarCon(document.getElementById("enl").value)) return mal("Ese enlace no sirve. Cópialo completo desde la hoja.");
+  ir("conexion", {}, true); probar();
+});
+
+// ---------- envío a Google Sheets ----------
+const AYUDA = {
+  clave: "Este enlace ya no sirve. Crea uno nuevo en la hoja (menú «Registro del salón») y ábrelo en este celular.",
+  preparar: "Falta preparar la hoja: abre el menú «Registro del salón» y elige «1. Preparar la hoja».",
+  viejo: "La hoja tiene un código anterior. Pega el nuevo Codigo.gs y publica una nueva versión de la implementación.",
+  hoja: "La hoja respondió con un error. Espera un minuto y prueba otra vez.",
+  internet: "No hay internet. Puedes seguir anotando: se enviará solo cuando vuelva.",
+  red: "La hoja no responde. En Apps Script, «Quién tiene acceso» debe decir «Cualquier persona»."
+};
+let conex = { e: D.url ? "ok" : "nada", hay: 0, t: "" };
+function conectarCon(t) {
+  const m = /#c=([A-Za-z0-9_-]+)/.exec(t); if (VISTA || !m) return false;
+  try {
+    const o = JSON.parse(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")));
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(o.u) || !o.k) return false;
+    if (D.url && D.url !== o.u) TODO().forEach(x => { x.enviado = false; });
+    D.url = o.u; D.clave = String(o.k); fallo = causa = ""; return guardar();
+  } catch (e) { return false; }
+}
+async function pedir(cuerpo) { // text/plain evita la consulta previa que Google no responde
+  const corte = new AbortController(), reloj = setTimeout(() => corte.abort(), 30000);
+  try {
+    const r = await (await fetch(D.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ clave: D.clave, ...cuerpo }), signal: corte.signal })).json();
+    causa = r.ok ? (r.v >= VERSION ? "" : "viejo") : r.error || "hoja"; return r;
+  } catch (e) { causa = navigator.onLine ? "red" : "internet"; return null; }
+  finally { clearTimeout(reloj); }
+}
+let curso = null, otra = false;
+function enviar() {
+  if (!D.url || VISTA) return Promise.resolve(); if (curso) { otra = true; return curso; }
+  otra = false; return curso = tanda().catch(() => {}).then(() => { curso = null; refrescarEstado(); if (otra) setTimeout(enviar, 300); });
+}
+async function tanda() {
+  const falta = l => l.filter(x => !x.enviado && !x.malo), regs = falta(D.regs).slice(0, 100), gastos = falta(D.gastos).slice(0, 100), cierres = falta(D.cierres).slice(0, 50), nuevas = D.nuevas.slice();
+  const marca = new Map([...regs, ...gastos, ...cierres].map(x => [x.id, x.act]));
+  const r = await pedir({ registros: regs, gastos, cierres, ayudantes: nuevas });
+  if (causa) { otra = false; fallo = { clave: "La conexión cambió. Tócame", preparar: "Falta preparar la hoja", viejo: "Actualiza el código", internet: "", red: "No llegó a la hoja. Reintentaré" }[causa] ?? "La hoja no respondió bien"; return; }
+  fallo = ""; const no = new Set(r.malos || []);
+  TODO().forEach(x => { if (marca.has(x.id) && marca.get(x.id) === x.act) { if (no.has(x.id)) x.malo = true; else x.enviado = true; } }); // solo lo que no cambió mientras viajaba
+  D.nuevas = D.nuevas.filter(n => !nuevas.includes(n));
+  if (Array.isArray(r.servicios) && r.servicios.length) D.servicios = r.servicios;
+  if (Array.isArray(r.ayudantes)) D.ayudantes = [...new Set([...r.ayudantes, ...D.nuevas])];
+  D.hoja = String(r.hoja || ""); D.ultimo = Date.now(); conex.hay = Number(r.hay) || 0;
+  guardar(); if (TODO().some(x => !x.enviado && !x.malo)) otra = true;
+}
+const verConex = (e, t = "") => { conex.e = e; conex.t = t; if (ahora.v === "conexion") pintar("conexion", {}); };
+async function probar() { verConex("probando"); if (curso) await curso; await enviar(); verConex(causa ? "mal" : "ok"); }
+async function traer() { // vuelve a llenar un celular nuevo con lo que ya está en la hoja
+  verConex("trayendo"); if (curso) await curso;
+  const r = await pedir({ traer: mover(hoy(), -GUARDA_DIAS) }); if (causa || !r) return verConex("mal");
+  const tengo = new Set(TODO().map(x => x.id)), sumar = (l, n) => { const v = (n || []).filter(x => x.id && !tengo.has(x.id)).map(x => ({ ...x, act: Date.now(), enviado: true })); l.push(...v); l.sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora)); return v.filter(x => !x.anulado).length; };
+  const n = sumar(D.regs, r.registros), g = sumar(D.gastos, r.gastos); sumar(D.cierres, r.cierres);
+  if (!guardar()) { leer(); return verConex("mal"); }
+  verConex("ok", n + g ? `Listo. Recuperaste ${cuantos(n)} y ${g === 1 ? "1 gasto" : g + " gastos"}.` : "Este celular ya tenía todo.");
+}
+addEventListener("online", enviar); addEventListener("offline", refrescarEstado);
+let diaVisto = hoy();
+document.addEventListener("visibilitychange", () => { if (document.hidden) return; releer(); enviar(); if (diaVisto !== hoy()) { diaVisto = hoy(); if (lugarDe(ahora.v) >= 0) repintar(); } });
+setInterval(() => { if (pendientes()) enviar(); }, 60000);
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); instalar = e; if (ahora.v === "inicio" || ahora.v === "mas") repintar(); });
+
+// ---------- arranque ----------
+document.getElementById("barra").innerHTML = '<span id="marca" aria-hidden="true"><b></b></span>' + PARTES.map(([n, t, d, c]) => btn("", "parte", `<i>${d}</i>${t}`, `data-v="${n}" style="--c:${c}"`)).join("");
+const enlace = location.hash.startsWith("#c=") && conectarCon(location.hash), atajo = new URLSearchParams(location.search).get("a");
+history.replaceState({ v: "inicio", p: {} }, "", location.pathname);
+podar(); ahora = { v: "servicio", p: {} }; colocar(); void marco.offsetWidth; // la cabellera entra desde las puntas hasta el rostro
+pintar("inicio", {});
+if (enlace) { ir("conexion"); probar(); } else { if (atajo === "servicio") ACC.anotar({}); else if (atajo === "gasto") ACC.anotarGasto({}); enviar(); }
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+if (!VISTA && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
