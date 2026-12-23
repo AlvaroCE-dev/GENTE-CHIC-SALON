@@ -57,6 +57,9 @@ button:active:not(:disabled) { transform: scale(.96); }
 .principal:disabled { background: var(--niebla); color: var(--tenue); cursor: default; }
 .segundo { min-height: 60px; background: var(--niebla); font-size: 19px; }
 .segundo.mal { background: #FBE6E4; color: var(--mal); }
+a.principal, a.segundo { display: grid; place-items: center; text-align: center; color: inherit; text-decoration: none; touch-action: manipulation; transition: transform .14s var(--sale); }
+a.principal { color: #fff; }
+a.principal:active, a.segundo:active { transform: scale(.96); }
 .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .cobro { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .cobro button { min-height: 74px; display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 38px; padding: 6px 12px; background: var(--fucsia); color: #fff; font-size: 22px; font-weight: 800; }
@@ -177,6 +180,15 @@ label { display: block; margin-bottom: 6px; }
 input { width: 100%; border: 3px solid var(--niebla); border-radius: 30px; background: #fff; padding: 15px 22px; font-size: 21px; }
 input:focus { outline: none; border-color: var(--fucsia); }
 
+/* SUNAT */
+.pasos { margin: 0; padding: 0; list-style: none; counter-reset: p; display: grid; gap: 12px; font-weight: 600; }
+.pasos li { counter-increment: p; position: relative; padding-left: 46px; min-height: 34px; }
+.pasos li::before { content: counter(p); position: absolute; left: 0; top: -3px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #E1EAF3; color: #27456A; font-weight: 900; }
+.pasos b { font-weight: 900; }
+.paso-dia { display: grid; grid-template-columns: 76px 1fr 76px; align-items: center; text-align: center; }
+.paso-dia button { height: 76px; border-radius: 50%; background: #E1EAF3; color: #27456A; font-size: 38px; font-weight: 800; padding: 0; }
+.paso-dia b { display: block; font-size: 68px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+
 /* conexión: un mechón une el celular con la hoja */
 .union { display: grid; grid-template-columns: 84px 1fr 84px; align-items: center; }
 .union > i { display: grid; place-items: center; width: 84px; aspect-ratio: 1; border-radius: 50%; font-style: normal; }
@@ -221,7 +233,7 @@ input:focus { outline: none; border-color: var(--fucsia); }
 "use strict";
 const VISTA = false;    // la vista previa no se conecta con ninguna hoja
 const VERSION = 4;      // debe coincidir con la de Codigo.gs
-const EDICION = 6;      // la de la página: subirla aquí y en sw.js con cada cambio
+const EDICION = 7;      // la de la página: subirla aquí y en sw.js con cada cambio
 const DUENA = "Cristina";
 const LLAVE = "registro-salon-1";
 const APP = window.Salon || null; // solo existe dentro de la aplicación instalada: avisos y barra de estado
@@ -237,7 +249,7 @@ const SERVICIOS = [
 ].map(([nombre, pct, precio]) => ({ nombre, pct, precio }));
 
 const marco = document.getElementById("marco"), app = document.getElementById("app");
-const VACIO = () => ({ regs: [], gastos: [], cierres: [], servicios: SERVICIOS, ayudantes: [], nuevas: [], url: "", clave: "", hoja: "", ultimo: 0 });
+const VACIO = () => ({ regs: [], gastos: [], cierres: [], servicios: SERVICIOS, ayudantes: [], nuevas: [], url: "", clave: "", hoja: "", ultimo: 0, sunat: null });
 let D = VACIO(), danado = false, crudo = null;
 function leer() {
   crudo = localStorage.getItem(LLAVE); if (!crudo) return;
@@ -280,14 +292,45 @@ const debidos = () => D.regs.filter(r => !r.anulado && !r.pagado && r.ayudante >
 const deudas = () => { const m = new Map(); debidos().forEach(r => m.set(r.persona, r2((m.get(r.persona) || 0) + r.ayudante))); return [...m]; };
 const cerrado = f => { const c = D.cierres.find(x => x.fecha === f); if (!c) return null; const q = cuentas(f); return c.total === q.total && c.n === q.n && (c.gastos || 0) === q.gastos && (c.enYape === undefined || c.enYape === q.enYape) ? c : null; };
 
+// ---------- pago mensual a SUNAT ----------
+// La cuota se nombra por el mes en que se paga: "2027-01" vence en enero y corresponde a lo vendido en diciembre.
+const SUNAT_PAGAR = "https://e-menu.sunat.gob.pe/cl-ti-itmenu2/MenuInternetPlataforma.htm?exe=55.1.1.1.1"; // «Mis declaraciones y pagos»: pide la Clave SOL
+const SUNAT_PORTADA = "https://www.sunat.gob.pe/sol.html"; // por si la anterior no abre
+const HORA_SUNAT = "10:00", ANTES = 2; // avisa desde dos días antes
+const mesMas = (m, n) => { const [a, x] = m.split("-").map(Number); return fechaDe(new Date(a, x - 1 + n, 1)).slice(0, 7); };
+const MESES = "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(" "); // fijos: la nota se compara en cualquier celular
+const nombreMes = (m, conAnio) => MESES[+m.slice(5, 7) - 1] + (conAnio ? " " + m.slice(0, 4) : "");
+const notaSunat = m => "Pago SUNAT de " + nombreMes(m, true);
+const esSunat = g => /^Pago SUNAT de /.test(g.nota || "");
+const vence = m => { const [a, x] = m.split("-").map(Number); return m + "-" + dos(Math.min(D.sunat.dia, new Date(a, x, 0).getDate())); };
+function ponSunat() { // la primera vez empieza por el próximo pago, no reclama los anteriores
+  if (D.sunat) return; const f = hoy(), m = f.slice(0, 7); D.sunat = { dia: 5, avisar: true, desde: +f.slice(8) > 5 ? mesMas(m, 1) : m, pagos: {} };
+}
+const pagada = m => { const id = D.sunat.pagos[m], g = id && gasto(id); return !!id && !(g && g.anulado) || D.gastos.some(x => !x.anulado && x.nota === notaSunat(m)); };
+const cuota = () => { let m = D.sunat.desde; while (pagada(m)) m = mesMas(m, 1); return m; }; // la más antigua sin pagar
+const faltan = m => Math.round((aFecha(vence(m)) - aFecha(hoy())) / 864e5);
+const tocaSunat = () => { if (!D.sunat.avisar) return null; const m = cuota(); return faltan(m) <= ANTES ? m : null; };
+const elDia = f => "el " + +f.slice(8) + " de " + nombreMes(f);
+const frase = n => n > 1 ? `SUNAT: pagas en ${n} días` : n === 1 ? "SUNAT: pagas mañana" : n === 0 ? "SUNAT: hoy te toca pagar" : "Falta pagar SUNAT";
+const detalleSunat = (m, n) => n < 0 ? `Te tocaba ${elDia(vence(m))}. Si ya pagaste, márcalo aquí.` : `Te toca ${elDia(vence(m))}.`;
+/** Un aviso por día, desde dos días antes hasta que marque el pago. El celular los guarda y los muestra aunque no abra la aplicación. */
+function agenda() {
+  if (!D.sunat.avisar) return ""; const m = cuota(), v = vence(m), l = [], ya = hoy() + "T" + horaYa();
+  for (let f = mover(v, -ANTES) > hoy() ? mover(v, -ANTES) : hoy(); l.length < 75; f = mover(f, 1)) {
+    const n = Math.round((aFecha(v) - aFecha(f)) / 864e5), t = f + "T" + HORA_SUNAT; if (t > ya) l.push([t, "sunat", frase(n), detalleSunat(m, n).replace("márcalo aquí", "toca y márcalo"), "Pagar ahora", SUNAT_PAGAR].join("\t")); else if (f > hoy()) break;
+  }
+  return l.join("\n");
+}
+const puedeAgenda = () => !!(APP && APP.agenda); // la aplicación instalada antes de la 1.1 no lo tiene
+
 function guardar() {
   try { crudo = JSON.stringify(D); localStorage.setItem(LLAVE, crudo); avisarApp(); return true; }
   catch (e) { return false; }
 }
 // La aplicación instalada recuerda en la noche si el día quedó abierto
-function avisarApp() { if (!APP) return; try { const f = hoy(), c = cuentas(f); APP.dia(f, c.n, (c.n > 0 || c.ng > 0) && !cerrado(f)); } catch (e) { /* el aviso nunca debe impedir guardar */ } }
+function avisarApp() { if (!APP) return; try { const f = hoy(), c = cuentas(f); APP.dia(f, c.n, (c.n > 0 || c.ng > 0) && !cerrado(f)); if (puedeAgenda()) APP.agenda(agenda(), !!tocaSunat()); } catch (e) { /* el aviso nunca debe impedir guardar */ } }
 // Si la página está abierta dos veces (navegador e ícono), ninguna copia pisa a la otra
-function releer() { try { if (localStorage.getItem(LLAVE) !== crudo) { leer(); if (PARTES.some(x => x[0] === ahora.v)) repintar(); } } catch (e) { /* queda lo que ya estaba */ } }
+function releer() { try { if (localStorage.getItem(LLAVE) !== crudo) { leer(); ponSunat(); if (PARTES.some(x => x[0] === ahora.v)) repintar(); } } catch (e) { /* queda lo que ya estaba */ } }
 addEventListener("storage", e => { if (e.key === LLAVE) releer(); });
 function podar() { // lo antiguo que ya está en la hoja deja de ocupar el celular
   const corte = mover(hoy(), -GUARDA_DIAS), viejo = x => x.enviado && x.fecha < corte; if (!D.url) return;
@@ -310,6 +353,7 @@ const CARA = `<svg viewBox="0 0 160 160" aria-hidden="true"><path fill="#FDE4F1"
 const D_ = (c, x = "") => `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${x}>${c}</svg>`;
 const AC = 'stroke="var(--ac)"', RE = 'fill="var(--ac)" stroke="none"';
 const DIBUJOS = {
+  recibo: D_(`<path fill="var(--bg)" d="M12 6h24v36l-4-3-4 3-4-3-4 3-4-3-4 3z"/><path d="M18 15h12M18 22h12"/><path ${AC} stroke-width="4" d="M18 30h7"/>`),
   trenza: D_([9, 17, 25, 33].map(y => `<ellipse cx="20" cy="${y}" rx="8.5" ry="4.6" transform="rotate(38 20 ${y})" fill="var(--bg)"/><ellipse cx="28" cy="${y + 4}" rx="8.5" ry="4.6" transform="rotate(-38 28 ${y + 4})" fill="var(--bg)"/>`).join("") + `<path ${AC} stroke-width="4" d="M20 42h8"/>`),
   sombrero: D_(`<path d="M14 28c0-13 3-19 10-19s10 6 10 19"/><path ${AC} stroke-width="4" d="M14.5 24c6 3 13 3 19 0"/><path d="M5 29c4 7 34 7 38 0-3-2-6-2-9-1-6 2-14 2-20 0-3-1-6-1-9 1z"/>`),
   labial: D_(`<path ${RE} d="M19 21v-9l10-6v15z"/><path d="M17 21h14v7H17zM14 28h20v13H14z"/>`),
@@ -363,17 +407,30 @@ let bloqueo = 0, salto = null, instalar = null, nueva = false;
 const quieto = matchMedia("(prefers-reduced-motion: reduce)");
 const PARTES = [["inicio", "Servicios", D_('<circle cx="12" cy="36" r="6"/><path d="M16 31L36 8M32 31L12 8"/><circle cx="36" cy="36" r="6"/>'), "#D0147B"], ["gastos", "Gastos", DIBUJOS.bolso, "#33577B"], ["midia", "Mi día", DIBUJOS.dia, "#1B1220"]];
 const lugarDe = v => PARTES.findIndex(x => x[0] === v);
-const GASTO = new Set(["gastos", "queGasto", "listoGasto", "detalleGasto", "borrarGasto"]), DIA = new Set(["midia", "lista", "contar", "contado", "diferencia", "pagos", "mas", "conexion", "conectar"]);
+const GASTO = new Set(["sunat", "sunatDia", "gastos", "queGasto", "listoGasto", "detalleGasto", "borrarGasto"]), DIA = new Set(["midia", "lista", "contar", "contado", "diferencia", "pagos", "mas", "conexion", "conectar"]);
 const COLOR = { servicio: "#D0147B", gasto: "#33577B", dia: "#1B1220" };
 // En qué tramo de la cabellera está cada pantalla: 1 son las puntas y 3 lo más cerca del rostro
 const TRAMO = { servicio: 1, quien: 2, precio: 3, gastos: 1, queGasto: 2, midia: 1, contar: 2, contado: 3, diferencia: 3, pagos: 3 };
 let ahora = { v: "inicio", p: {} };
-function ir(v, p = {}, reemplazar = false, dir = "") { history[reemplazar ? "replaceState" : "pushState"]({ v, p }, ""); pintar(v, p, dir || (v === "inicio" ? "volver" : "ir")); bloqueo = Date.now() + 300; }
-addEventListener("popstate", e => { const s = e.state || { v: "inicio", p: {} }; pintar(s.v, s.p, "volver"); });
+// La flecha del celular: debajo de todo está siempre el inicio, y desde ahí sale de la aplicación.
+// Lo que ya se terminó de anotar se quita del historial para no volver a pasar por ahí.
+const ruta = { n: 0, cola: null }; // n: cuántas pantallas hay sobre el inicio. cola: lo que espera mientras el historial retrocede
+const hist = f => { if (ruta.cola) ruta.cola.push(f); else f(); };
+function soltar() { const q = ruta.cola; if (!q) return; ruta.cola = null; q.forEach(hist); if (!ruta.cola && nueva && !ruta.n && ahora.v === "inicio") location.reload(); }
+function retroceder(k) { if (k <= 0) return; ruta.n -= k; hist(() => { const mia = ruta.cola = []; history.go(-k); setTimeout(() => { if (ruta.cola === mia) soltar(); }, 900); }); }
+const FIN = new Set(["listo", "listoGasto", "cerrado"]), DESDE_CERO = new Set(["inicio", "gastos", "midia", "listo", "listoGasto"]);
+function ir(v, p = {}, reemplazar = false, dir = "", limpio = false) {
+  if (limpio || DESDE_CERO.has(v) || (FIN.has(ahora.v) && ["servicio", "queGasto", "precio", "lista"].includes(v))) { retroceder(ruta.n); reemplazar = false; }
+  if (v !== "inicio") { if (!reemplazar) ruta.n++; const s = { v, p, n: ruta.n }; hist(() => history[reemplazar ? "replaceState" : "pushState"](s, "")); }
+  pintar(v, p, dir || (v === "inicio" ? "volver" : "ir")); bloqueo = Date.now() + 300;
+}
+function volverA(o) { retroceder(ruta.n - o.n); pintar(o.v, o.p, "volver"); bloqueo = Date.now() + 300; } // a una pantalla que sigue debajo
+addEventListener("popstate", e => { if (ruta.cola) return soltar(); const s = e.state || { v: "inicio", p: {}, n: 0 }; ruta.n = s.n || 0; if (sinDatos(s.v)) return ACC.inicio(); pintar(s.v, s.p, "volver"); });
+const sinDatos = v => ["quien", "precio", "pago", "nota", "cuando"].includes(v) && !B || !VISTAS[v];
 let pasoAntes = 0;
 function pintar(v, p, dir = "") {
-  if (["quien", "precio", "pago", "nota", "cuando"].includes(v) && !B || !VISTAS[v]) { v = "inicio"; p = {}; }
-  if (nueva && v === "inicio") return location.reload();
+  if (sinDatos(v)) { v = "inicio"; p = {}; }
+  if (nueva && v === "inicio" && !ruta.n && !ruta.cola) return location.reload();
   ahora = { v, p };
   const g = GASTO.has(v) || (B && B.gasto && ["precio", "pago", "nota", "cuando"].includes(v)), tema = g ? "gasto" : DIA.has(v) ? "dia" : "servicio", n = lugarDe(v);
   app.dataset.dir = dir; marco.dataset.tema = tema; marco.toggleAttribute("data-nav", n >= 0);
@@ -413,9 +470,10 @@ const btn = (cls, act, txt, extra = "") => `<button type="button" class="${cls}"
 const avatar = n => n === DUENA ? `<i class="jefa">${CARA}</i>` : `<i class="${["piel", "corte", "pelo"][Math.max(0, D.ayudantes.indexOf(n)) % 3]}" aria-hidden="true">${esc([...n][0].toUpperCase())}</i>`;
 /** Encabezado sobre la cabellera: volver, lo elegido hasta ahora y el mechón que marca el avance. */
 const tope = (t, h1, { paso = 0, sub = "", mas = "" } = {}) => `<div class="tope"><div class="cabeza">${btn("volver", "atras", ico(ATRAS), 'aria-label="Volver"')}${t.startsWith("<") ? t : `<span class="tenue">${t}</span>`}${paso ? `<svg class="mechon" viewBox="0 0 160 26" preserveAspectRatio="none" fill="none" stroke-width="8" stroke-linecap="round" aria-hidden="true"><path stroke="#fff" stroke-opacity=".3" d="M6 16C34 0 56 4 80 13S130 24 154 8"/><path class="lleno" data-p="${paso}" pathLength="100" stroke-dasharray="100 200" stroke="#fff" d="M6 16C34 0 56 4 80 13S130 24 154 8"/></svg>` : ""}</div><h1>${h1}</h1>${sub ? `<p class="tenue">${sub}</p>` : ""}${mas}</div>`;
-const elegido = () => B.gasto ? `<span class="elegido">${dibujoG(B.tipo)}<span>${esc(B.tipo)}${delOtro()}</span></span>`
+const elegido = () => B.gasto ? `<span class="elegido">${iconoG(B)}<span>${esc(tituloG(B))}${delOtro()}</span></span>`
   : `<span class="elegido">${dibujo(B.servicio)}${B.persona && servicio(B.servicio).pct ? avatar(B.persona) : ""}<span>${esc(B.servicio)}${B.persona && servicio(B.servicio).pct ? `<small>${esc(B.persona)}</small>` : ""}${delOtro()}</span></span>`;
 const delOtro = () => B.fecha && B.fecha !== hoy() && !B.id ? `<small>${esc(dia(B.fecha))}</small>` : "";
+const tituloG = g => esSunat(g) ? "Pago SUNAT" : g.tipo, iconoG = g => esSunat(g) ? `<i class="gris">${DIBUJOS.recibo}</i>` : dibujoG(g.tipo);
 const fila = (a, b, m, cls = "") => `<div class="fila"><span>${a}${b ? `<small>${b}</small>` : ""}</span><span class="monto ${cls}">${m}</span></div>`;
 
 const TODO = () => [...D.regs, ...D.gastos, ...D.cierres];
@@ -437,6 +495,7 @@ function refrescarEstado() {
   const e = document.getElementById("estado"); if (e) e.outerHTML = pastilla();
   const n = document.getElementById("nota"); if (n) n.outerHTML = notaGuardado();
 }
+const preguntaMonto = () => B.cuota ? "¿Cuánto pagaste?" : B.gasto ? "¿Cuánto costó?" : "¿Cuánto cobraste?";
 const verMonto = () => monto ? sol(+monto) : "S/ 0";
 const caja = () => `<div class="caja ${monto ? "" : "vacia"}" id="monto" aria-live="polite">${verMonto()}</div>`;
 const teclado = () => `<div class="teclas">${["1", "2", "3", "4", "5", "6", "7", "8", "9", ".50", "0"].map(k => btn("", "tecla", k, `data-k="${k}"`)).join("")}${btn("texto", "tecla", "Borrar", 'data-k="x"')}</div>`;
@@ -454,12 +513,13 @@ function semana() { // siete mechones que crecen con lo cobrado; hoy es el últi
 const VISTAS = {
   inicio() {
     const f = hoy(), c = cuentas(f), ult = D.regs.filter(r => !r.anulado && r.fecha === f).slice(-3).reverse();
-    const dias = new Set([...D.regs, ...D.gastos].filter(r => !r.anulado && r.fecha < f && r.fecha >= mover(f, -7)).map(r => r.fecha)), olvido = [...dias].filter(x => !cerrado(x)).sort().pop();
+    const dias = new Set([...D.regs, ...D.gastos].filter(r => !r.anulado && r.fecha < f && r.fecha >= mover(f, -7)).map(r => r.fecha)), olvido = [...dias].filter(x => !cerrado(x)).sort().pop(), toca = tocaSunat();
     return `<div class="arriba">${MARCA}${pastilla()}</div>
       ${danado ? '<p class="nota error">No pude leer lo guardado antes en este celular. Avisa a quien te ayuda con la hoja antes de seguir.</p>' : ""}
       <div class="portada"><div><h1>Hola, ${DUENA}</h1><p class="total" id="total" data-k="s${f}" data-t="${c.total}">${sol(c.total)}</p><p>cobrados hoy${c.n ? " en " + cuantos(c.n) : ""}</p></div></div>
       ${btn("principal enorme", "anotar", TIJERA + "Anotar servicio")}
       ${olvido ? `<div class="nota espera centro">Te faltó cerrar ${esc(dia(olvido))}.<div style="height:10px"></div>${btn("segundo", "cerrar", "Cerrar ese día", `data-f="${olvido}" style="background:#fff"`)}</div>` : ""}
+      ${toca ? `<div class="nota ${faltan(toca) < 0 ? "error" : "espera"} centro">${frase(faltan(toca))}.${faltan(toca) < 0 ? ` Te tocaba ${elDia(vence(toca))}.` : ""}<div style="height:10px"></div><div class="dos">${btn("segundo", "sunatPagado", "Ya pagué", 'style="background:#fff;color:var(--cabello)"')}${btn("segundo", "sunat", "Pagar", 'style="background:#33577B;color:#fff"')}</div></div>` : ""}
       ${instalar ? btn("segundo", "instalar", "Poner en la pantalla del celular") : ""}
       ${APP && D.regs.length && APP.hora() >= 0 && !APP.permiso() ? `<div class="nota centro">¿Te aviso en la noche si falta cerrar el día?<div style="height:10px"></div><div class="dos">${btn("segundo", "sinAviso", "No", 'style="background:#fff"')}${btn("segundo", "permitirAviso", "Avísame", 'style="background:#fff;color:#D0147B"')}</div></div>` : ""}
       ${ult.length ? `<div><p class="tenue">Lo último. Toca para corregir.</p><div class="lista">${ult.map(filaReg).join("")}</div></div>` : D.regs.length ? "" : '<p class="tenue centro">Cuando termines un servicio, toca el botón. Son tres toques.</p>'}`;
@@ -468,6 +528,7 @@ const VISTAS = {
     const f = hoy(), c = cuentas(f), l = D.gastos.filter(g => !g.anulado), mes = suma(l.filter(g => g.fecha.slice(0, 7) === f.slice(0, 7)), g => g.monto), ult = l.slice().sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora)).slice(-4).reverse();
     return `<div class="tope"><h1 style="font-size:22px">Gastaste hoy</h1><p class="total" id="total" data-k="g${f}" data-t="${c.gastos}">${sol(c.gastos)}</p><p class="tenue">${sol(mes)} en todo el mes</p></div>
       ${btn("principal", "anotarGasto", "Anotar gasto")}
+      <button type="button" class="fila" data-act="sunat"><i class="gris">${DIBUJOS.recibo}</i><span>Pago a SUNAT<small${faltan(cuota()) < 0 ? ' class="rojo"' : ""}>${faltan(cuota()) < 0 ? "Te tocaba " : "Te toca "}${elDia(vence(cuota()))}</small></span>${ico("M9 5l7 7-7 7", "#33577B", 24)}</button>
       ${ult.length ? `<div><p class="tenue">Lo último. Toca para corregir.</p><div class="lista">${ult.map(filaGasto).join("")}</div></div>` : '<p class="tenue centro">Anota aquí lo que compras o pagas para el salón: tintes, alquiler, luz. El pago a tus ayudantes no va aquí, ya se descuenta solo.</p>'}`;
   },
   midia() {
@@ -478,6 +539,26 @@ const VISTAS = {
       ${hay ? btn("principal", "cerrar", z ? "Ver el día cerrado" : "Cerrar el día", `data-f="${f}"`) : ""}
       ${debe ? btn("segundo", "pagosSolo", `Pagar a ayudantes: ${sol(debe)}`) : ""}
       ${semana()}`;
+  },
+  // ---------- SUNAT ----------
+  sunat() {
+    const m = cuota(), n = faltan(m), antes = mesMas(m, -1), ventas = suma(D.regs.filter(r => !r.anulado && r.fecha.slice(0, 7) === antes), r => r.precio);
+    const cuando = n > 1 ? `Faltan ${n} días` : n === 1 ? "Es mañana" : n === 0 ? "Es hoy" : n === -1 ? "Se pasó ayer" : `Se pasó hace ${-n} días`;
+    const enlace = (cls, u, t) => `<a class="${cls}" href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`;
+    return tope("SUNAT", "Pago de " + nombreMes(m), { sub: `${mayus(elDia(vence(m)).replace(/^el /, ""))}. ${cuando}.` })
+      + `${enlace("principal", SUNAT_PAGAR, "Pagar en SUNAT")}<ol class="pasos"><li>Escribe tu RUC, tu usuario y tu Clave SOL.</li><li>Busca «Pago y presentación de otras declaraciones» y toca «Nuevo RUS 1611».</li>
+      <li>Pon el periodo <b>${nombreMes(antes, true)}</b>, lo que vendiste y lo que compraste ese mes.${ventas ? ` Aquí anotaste ${sol(ventas)} cobrados.` : ""}</li><li>Toca «Agregar a bandeja» y luego «Presentar / Pagar». Con «Tarjeta» también sale Yape.</li></ol>
+      ${btn("principal", "sunatPagado", "Ya pagué", 'style="background:var(--bien)"')}
+      ${enlace("segundo", SUNAT_PORTADA, "No abrió. Entrar por la portada")}
+      ${APP && D.sunat.avisar && !APP.permiso() ? btn("segundo", "permitirAviso", "Permitir avisos") : ""}${btn("segundo", "sunatDia", D.sunat.avisar ? `Aviso: el ${D.sunat.dia} de cada mes` : "Avisos apagados")}`;
+  },
+  sunatDia() {
+    const s = D.sunat, b = (t, x) => btn("", "sunatAvisar", t, `data-x="${x ? 1 : 0}" aria-pressed="${s.avisar === x}"${s.avisar === x ? ' style="background:#33577B;color:#fff"' : ""}`);
+    return tope("SUNAT", "¿Qué día pagas?", { sub: "Te aviso desde dos días antes, cada día, hasta que marques que pagaste." })
+      + `<div class="paso-dia">${btn("", "sunatMueve", "−", 'data-n="-1" aria-label="Un día antes"')}<p aria-live="polite"><b>${s.dia}</b>de cada mes</p>${btn("", "sunatMueve", "+", 'data-n="1" aria-label="Un día después"')}</div>
+      <div class="rapidos" role="group" aria-label="Avisos de SUNAT">${b("Avisarme", true)}${b("No avisar", false)}</div>
+      ${!APP || !s.avisar ? "" : !puedeAgenda() ? '<p class="nota espera">Para que suene en el celular, instala la aplicación nueva (1.1). Mientras tanto te lo muestro aquí al abrirla.</p>' : APP.permiso() ? btn("segundo", "sunatPrueba", "Ver un aviso de prueba") : `<p class="nota espera">Los avisos están apagados en este celular.</p>${btn("segundo", "permitirAviso", "Permitir avisos")}`}
+      <div class="resto"></div>${btn("principal", "atras", "Listo")}`;
   },
   // ---------- anotar ----------
   servicio(p) {
@@ -492,8 +573,8 @@ const VISTAS = {
     return tope(B && B.id ? "Corregir" : "Paso 1", "¿En qué gastaste?", { paso: B && B.id ? 0 : .5 }) + `<div class="burbujas">${GASTOS.map(([n, t, d], i) => btn("burbuja" + (/\S{12}/.test(t) ? " larga" : ""), "tipoGasto", `<i class="gris">${DIBUJOS[d]}</i><span>${t}</span>`, `data-n="${n}" style="--n:${i}"`)).join("")}</div>`;
   },
   precio() { // el botón que guarda también dice cómo le pagaron: no es un paso más y no se puede saltar
-    const hab = B.gasto ? habituales(D.gastos, B.tipo) : servicio(B.servicio).precio ? [] : habituales(D.regs, B.servicio);
-    return tope(elegido(), `<span id="pregunta">${B.gasto ? "¿Cuánto costó?" : "¿Cuánto cobraste?"}</span>`, { paso: B.id ? 0 : 1, mas: caja() }).replace("<h1>", '<h1 style="font-size:23px">')
+    const hab = B.cuota ? [20, 50] : B.gasto ? habituales(D.gastos, B.tipo) : servicio(B.servicio).precio ? [] : habituales(D.regs, B.servicio);
+    return tope(elegido(), `<span id="pregunta">${preguntaMonto()}</span>`, { paso: B.id ? 0 : 1, mas: caja() }).replace("<h1>", '<h1 style="font-size:23px">')
       + (hab.length ? `<div class="rapidos" role="group" aria-label="Montos de otras veces">${hab.map(x => btn("", "rapido", sol(x), `data-m="${x}"`)).join("")}</div>` : "") + teclado() + `<div class="resto"></div>`
       + (B.id ? btn("principal", "guardar", "Guardar") : `<p class="centro como">${B.gasto ? "¿Con qué pagaste?" : "¿Cómo te pagó?"}</p><div class="cobro${B.gasto ? " tres" : ""}" style="margin-top:-8px">${btn("", "guardar", EFECTIVO + "Efectivo", 'data-p="Efectivo"')}${btn("", "guardar", YAPE + "Yape", 'data-p="Yape"')}${B.gasto ? btn("", "guardar", DIBUJOS.bolso + "Otro dinero", 'data-p="Aparte"') : ""}</div>`);
   },
@@ -503,13 +584,13 @@ const VISTAS = {
       <div class="fila" style="font-size:21px">${dibujo(r.servicio)}<span>${esc(r.servicio)}<small>${r.ayudante ? `A ${esc(r.persona)} le tocan ${sol(r.ayudante)}` : "Lo hiciste tú"}<br>${conQue(r.pago)}</small></span><span class="monto">${sol(r.precio)}</span></div>
       ${notaGuardado()}<div class="resto"></div>${btn("principal", "anotar", pasado ? "Anotar otro de ese día" : "Anotar otro", pasado ? `data-f="${f}"` : "")}
       ${r.servicio === "Otro" && !r.nota ? btn("segundo", "cambiaNota", "Escribir qué fue", `data-id="${r.id}"`) : btn("segundo", "repetir", `Repetir ${esc(r.servicio)}${r.ayudante ? " con " + esc(r.persona) : ""}`, `data-id="${r.id}"`)}
-      <div class="dos">${btn("segundo", "detalle", "Corregir", `data-id="${r.id}"`)}${pasado ? btn("segundo", "verDia", "Ver ese día", `data-f="${f}"`) : btn("segundo", "inicio", "Ir al inicio")}</div>`;
+      <div class="dos">${btn("segundo", "detalle", "Corregir", `data-id="${r.id}"`)}${pasado ? btn("segundo", "verDia", "Ver ese día", `data-f="${f}"`) : btn("segundo", "inicio", "Volver al inicio")}</div>`;
   },
   listoGasto(p) {
     const g = gasto(p.id), f = g.fecha, c = cuentas(f), pasado = f !== hoy();
     return `<div class="portada" style="margin-top:0"><div><h1 class="hecho">${VISTO}Gasto anotado</h1><p class="total" id="total" data-k="g${f}" data-t="${c.gastos}">${sol(c.gastos)}</p><p>gastados ${esc(dia(f))}</p></div>${BRILLOS}</div>
-      <div class="fila" style="font-size:21px">${dibujoG(g.tipo)}<span>${esc(g.tipo)}<small>${conQue(g.de)}</small></span><span class="monto azul">${sol(g.monto)}</span></div>
-      ${notaGuardado()}<div class="resto"></div>${btn("principal", "inicio", "Volver a servicios", 'style="background:#D0147B"')}
+      <div class="fila" style="font-size:21px">${iconoG(g)}<span>${esc(tituloG(g))}<small>${conQue(g.de)}${esSunat(g) && D.sunat.avisar ? `. Te aviso otra vez ${elDia(mover(vence(cuota()), -ANTES))}` : g.nota ? "<br>" + esc(g.nota) : ""}</small></span><span class="monto azul">${sol(g.monto)}</span></div>
+      ${notaGuardado()}<div class="resto"></div>${btn("principal", "inicio", "Volver al inicio", 'style="background:#D0147B"')}
       ${g.tipo === "Otro gasto" && !g.nota ? btn("segundo", "notaGasto", "Escribir qué fue", `data-id="${g.id}"`) : ""}<div class="dos">${btn("segundo", "detalleGasto", "Corregir", `data-id="${g.id}"`)}${btn("segundo", "anotarGasto", "Otro gasto", pasado ? `data-f="${f}"` : "")}</div>`;
   },
   // ---------- corregir ----------
@@ -539,7 +620,7 @@ const VISTAS = {
   },
   borrarGasto(p) {
     const g = gasto(p.id);
-    return tope("Borrar", `¿Borrar ${esc(g.tipo)} de ${sol(g.monto)}?`, { sub: "Ya no se restará de tus cuentas." }) + `<div class="resto"></div>${btn("principal", "atras", "No, dejarlo")}${btn("segundo mal", "borrarGasto", "Sí, borrar", `data-id="${esc(g.id)}"`)}`;
+    return tope("Borrar", `¿Borrar ${esc(tituloG(g))} de ${sol(g.monto)}?`, { sub: "Ya no se restará de tus cuentas." }) + `<div class="resto"></div>${btn("principal", "atras", "No, dejarlo")}${btn("segundo mal", "borrarGasto", "Sí, borrar", `data-id="${esc(g.id)}"`)}`;
   },
   ayudante(p) {
     return tope("Ayudantes", "¿Cómo se llama?") + `<form data-form="ayudante"><label for="nom">Nombre de la ayudante</label><input id="nom" data-foco maxlength="30" autocomplete="off" autocapitalize="words" enterkeyhint="done">
@@ -586,13 +667,13 @@ const VISTAS = {
     const c = cuentas(p.f), z = D.cierres.find(x => x.fecha === p.f), debe = suma(debidos(), r => r.ayudante);
     return `<div class="portada" style="margin-top:0"><div><h1 class="hecho">${VISTO}Día cerrado</h1><p class="total">${sol(Math.abs(c.queda))}</p><p>${c.queda < 0 ? "salieron de más " : "te quedan "}${p.f === hoy() ? "hoy" : "de " + esc(dia(p.f))}</p></div>${BRILLOS}</div>
       <div class="lista">${fila("Cobraste", cuantos(c.n), sol(c.total))}${c.ayud ? fila("Para ayudantes", "", sol(c.ayud)) : ""}${c.gastos ? fila("Gastos", "", sol(c.gastos), "azul") : ""}${z && z.diferencia ? fila(z.diferencia > 0 ? "Dinero de más" : "Dinero que faltó", "", sol(Math.abs(z.diferencia)), z.diferencia < 0 ? "rojo" : "") : ""}</div>
-      ${debe ? `<p class="nota espera">Todavía debes ${sol(debe)} a tus ayudantes.</p>` : ""}${notaGuardado()}<div class="resto"></div>${btn("principal", "inicio", "Ir al inicio")}
+      ${debe ? `<p class="nota espera">Todavía debes ${sol(debe)} a tus ayudantes.</p>` : ""}${notaGuardado()}<div class="resto"></div>${btn("principal", "inicio", "Volver al inicio")}
       <p class="centro tenue">Si llega otra clienta, puedes seguir anotando y cerrar otra vez.</p><div class="piso" aria-hidden="true"><div></div></div>`;
   },
   // ---------- ajustes ----------
   mas() {
     const h = APP ? APP.hora() : -1;
-    return tope("Mi día", "Ajustes") + `${btn("segundo", "ayudantes", "Ayudantes")}${VISTA ? "" : btn("segundo", "conexion", "Conexión con la hoja")}
+    return tope("Mi día", "Ajustes") + `${btn("segundo", "ayudantes", "Ayudantes")}${btn("segundo", "sunatDia", "Aviso de SUNAT")}${VISTA ? "" : btn("segundo", "conexion", "Conexión con la hoja")}
       ${APP ? `<div><h2>Aviso en la noche</h2><p class="tenue">Te recuerda cerrar el día si anotaste algo y no lo cerraste.</p><div class="rapidos" style="margin-top:10px" role="group" aria-label="Hora del aviso">${[[19, "7:00"], [20, "8:00"], [21, "9:00"], [22, "10:00"], [-1, "No avisar"]].map(([x, t]) => btn("", "ponHora", t, `data-h="${x}" aria-pressed="${x === h}"${x === h ? ' style="background:var(--cabello);color:#fff"' : ""}`)).join("")}</div>${h < 0 ? "" : APP.permiso() ? btn("segundo", "probarAviso", "Ver un aviso de prueba", 'style="margin-top:12px"') : `<p class="nota espera" style="margin-top:12px">Los avisos están apagados en este celular.</p>${btn("segundo", "permitirAviso", "Permitir avisos", 'style="margin-top:12px"')}`}</div>` : ""}
       ${instalar ? btn("segundo", "instalar", "Poner en la pantalla del celular") : ""}${navigator.standalone === false ? '<p class="nota">Para tener el ícono: toca Compartir y luego «Agregar a inicio».</p>' : ""}
       <div class="resto"></div>${VISTA ? '<p class="tenue centro">Vista previa: guarda solo en este navegador. La versión publicada en GitHub es la que se conecta con la hoja.</p>' : `<p class="tenue centro">Versión ${EDICION}${D.ultimo ? ". Último envío: " + new Date(D.ultimo).toLocaleString("es-PE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : ""}</p>`}`;
@@ -613,7 +694,7 @@ const VISTAS = {
   }
 };
 const filaReg = r => `<button type="button" class="fila" data-act="detalle" data-id="${esc(r.id)}">${dibujo(r.servicio)}<span>${esc(r.servicio)}<small>${[r.hora, esc(r.persona), porYape(r.pago) && "Yape", r.nota && esc(r.nota)].filter(Boolean).join(", ")}</small></span><span class="monto">${sol(r.precio)}</span></button>`;
-const filaGasto = g => `<button type="button" class="fila" data-act="detalleGasto" data-id="${esc(g.id)}">${dibujoG(g.tipo)}<span>${esc(g.tipo)}<small>${[g.fecha === hoy() ? g.hora : mayus(esc(dia(g.fecha)).replace(/^el /, "")), g.nota && esc(g.nota)].filter(Boolean).join(", ")}</small></span><span class="monto azul">− ${sol(g.monto)}</span></button>`;
+const filaGasto = g => `<button type="button" class="fila" data-act="detalleGasto" data-id="${esc(g.id)}">${iconoG(g)}<span>${esc(tituloG(g))}<small>${[g.fecha === hoy() ? g.hora : mayus(esc(dia(g.fecha)).replace(/^el /, "")), g.nota && esc(esSunat(g) ? g.nota.slice(14) : g.nota)].filter(Boolean).join(", ")}</small></span><span class="monto azul">− ${sol(g.monto)}</span></button>`;
 
 // ---------- acciones ----------
 const sinEspacio = () => { app.insertAdjacentHTML("afterbegin", '<p class="nota error" role="alert">No se pudo guardar. El celular está lleno o en modo incógnito. Anótalo en papel.</p>'); colocar(); scrollTo(0, 0); };
@@ -622,23 +703,23 @@ function aPrecio(v) { monto = v ? String(v) : ""; if (/\.5$/.test(monto)) monto 
 function corregir(cambio) { // aplica un cambio puntual a una anotación o un gasto que ya existe
   const g = B.gasto, x = g ? gasto(B.id) : reg(B.id), antes = JSON.stringify(x); Object.assign(x, cambio); if (!g) repartir(x); tocar(x);
   if (!guardar()) { Object.assign(x, JSON.parse(antes)); return sinEspacio(); }
-  B = null; enviar(); ir(g ? "detalleGasto" : "detalle", { id: x.id });
+  const o = B.origen; B = null; enviar(); volverA(o);
 }
-const editar = (v, g) => d => { B = g ? { gasto: 1, ...gasto(d.id) } : { ...reg(d.id) }; v === "precio" ? aPrecio(g ? B.monto : B.precio) : ir(v, v === "servicio" ? { todos: 1 } : {}); };
+const editar = (v, g) => d => { B = g ? { gasto: 1, ...gasto(d.id) } : { ...reg(d.id) }; B.origen = { ...ahora, n: ruta.n }; v === "precio" ? aPrecio(g ? B.monto : B.precio) : ir(v, v === "servicio" ? { todos: 1 } : {}); };
 function cerrarDia(f, e, y) {
   const c = cuentas(f), i = D.cierres.findIndex(x => x.fecha === f), z = i < 0 ? { id: "cierre-" + f, fecha: f } : D.cierres[i];
   Object.assign(z, { hora: horaYa(), n: c.n, total: c.total, enYape: c.enYape, esperado: c.esperado, contado: r2(e + y), diferencia: r2(e + y - c.esperado), ayudantes: c.ayud, gastos: c.gastos, queda: c.queda, debeEf: c.debeEf, hayEf: e, debeYa: c.debeYa, hayYa: y }); tocar(z);
   if (i < 0) D.cierres.push(z);
   if (!guardar()) return sinEspacio();
-  vibra(); enviar(); lotes = {}; deudas().length ? ir("pagos", { f }) : ir("cerrado", { f });
+  vibra(); enviar(); lotes = {}; deudas().length ? ir("pagos", { f }, false, "", true) : ir("cerrado", { f }, false, "", true);
 }
-function ponMonto() { const c = document.getElementById("monto"), q = document.getElementById("pregunta"); c.textContent = verMonto(); c.classList.toggle("vacia", !monto); if (q && +monto > 0) q.textContent = B.gasto ? "¿Cuánto costó?" : "¿Cuánto cobraste?"; }
+function ponMonto() { const c = document.getElementById("monto"), q = document.getElementById("pregunta"); c.textContent = verMonto(); c.classList.toggle("vacia", !monto); if (q && +monto > 0) q.textContent = preguntaMonto(); }
 function faltaMonto() { // un botón apagado no explica nada; este dice qué falta
   const q = document.getElementById("pregunta"), c = document.getElementById("monto"); if (q) q.textContent = "Primero pon el precio";
   if (!quieto.matches) c.animate([0, -9, 8, -5, 3, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 300, easing: "ease-out" });
 }
 const ACC = {
-  atras: () => history.length > 1 ? history.back() : ir("inicio"),
+  atras: () => ruta.n > 0 ? history.back() : ir("inicio"),
   inicio: () => { B = null; ir("inicio"); },
   parte: d => { B = null; if (d.v !== ahora.v) ir(d.v, {}, false, lugarDe(ahora.v) > lugarDe(d.v) ? "volver" : "ir"); },
   irGastos: () => { B = null; ir("gastos"); },
@@ -663,9 +744,9 @@ const ACC = {
     if (!B) return; if (!(+monto > 0)) return faltaMonto();
     const v = r2(+monto), g = B.gasto; if (B.id) return corregir(g ? { monto: v } : { precio: v });
     const f = B.fecha || hoy(), base = { id: nuevoId(), fecha: f, hora: f === hoy() ? horaYa() : "" }, l = g ? D.gastos : D.regs;
-    const x = g ? { ...base, tipo: B.tipo, monto: v, de: d.p } : { ...base, servicio: B.servicio, persona: B.persona, precio: v, pago: d.p, pagado: false };
-    if (!g) repartir(x); tocar(x); l.push(x); if (!guardar()) { l.pop(); return sinEspacio(); }
-    B = null; vibra(); ir(g ? "listoGasto" : "listo", { id: x.id }, true); enviar(); refrescarEstado();
+    const x = g ? { ...base, tipo: B.tipo, monto: v, de: d.p, ...(B.cuota ? { nota: notaSunat(B.cuota) } : {}) } : { ...base, servicio: B.servicio, persona: B.persona, precio: v, pago: d.p, pagado: false };
+    const q = g && B.cuota; if (!g) repartir(x); tocar(x); l.push(x); if (q) D.sunat.pagos[q] = x.id; if (!guardar()) { l.pop(); if (q) delete D.sunat.pagos[q]; return sinEspacio(); }
+    B = null; vibra(); ir(g ? "listoGasto" : "listo", { id: x.id }); enviar(); refrescarEstado();
   },
   detalle: d => ir("detalle", { id: d.id }), detalleGasto: d => ir("detalleGasto", { id: d.id }),
   cambiaServicio: editar("servicio"), cambiaQuien: editar("quien"), cambiaPrecio: editar("precio"), cambiaPago: editar("pago"), cambiaDia: editar("cuando"), cambiaNota: editar("nota"),
@@ -686,8 +767,13 @@ const ACC = {
     if (!guardar()) { l.forEach(r => { r.pagado = false; }); return sinEspacio(); }
     vibra(); lotes[d.n] = { ids: l.map(r => r.id), monto: suma(l, r => r.ayudante), con: d.p }; repintar(); enviar(); },
   deshacer: d => { D.regs.forEach(r => { if (lotes[d.n].ids.includes(r.id)) { r.pagado = false; delete r.pagadoFecha; delete r.pagadoCon; tocar(r); } }); delete lotes[d.n]; guardar(); repintar(); enviar(); },
-  terminar: d => ir("cerrado", { f: d.f }),
+  terminar: d => ir("cerrado", { f: d.f }, false, "", true),
   mas: () => ir("mas"),
+  sunat: () => ir("sunat"), sunatDia: () => ir("sunatDia"),
+  sunatPagado: () => { const m = cuota(); B = { gasto: 1, tipo: "Otro gasto", nota: notaSunat(m), cuota: m }; aPrecio(null); },
+  sunatMueve: d => { const v = D.sunat.dia + +d.n; if (v < 1 || v > 31) return; D.sunat.dia = v; guardar(); repintar(); },
+  sunatAvisar: d => { D.sunat.avisar = d.x === "1"; if (!guardar()) return sinEspacio(); if (D.sunat.avisar && APP && !APP.permiso()) APP.pedirPermiso(); repintar(); },
+  sunatPrueba: () => APP.mostrar([hoy() + "T" + HORA_SUNAT, "sunat", frase(2), "Así se verá el aviso. Este es de prueba.", "Pagar ahora", SUNAT_PAGAR].join("\t")),
   conexion: () => { ir("conexion"); if (D.url) probar(); },
   conectar: () => { ir("conectar"); const t = APP ? APP.pegar() : ""; if (t.includes("#c=")) document.getElementById("enl").value = t.trim(); }, // en la aplicación, trae el enlace recién copiado
   ponHora: d => { APP.ponerHora(+d.h); avisarApp(); if (+d.h >= 0 && !APP.permiso()) APP.pedirPermiso(); repintar(); },
@@ -710,10 +796,10 @@ app.addEventListener("submit", e => {
     const igual = x => x.localeCompare(n, "es", { sensitivity: "base" }) === 0;
     if (igual(DUENA) || D.ayudantes.some(igual)) return mal("Ese nombre ya está. Si es otra persona, agrégale su apellido.");
     D.ayudantes.push(n); D.nuevas.push(n); if (!guardar()) return sinEspacio(); enviar();
-    return B ? ir("quien", {}, true) : ir("ayudante", { solo: 1 }, true);
+    return B ? volverA({ v: "quien", p: {}, n: ruta.n - 1 }) : ir("ayudante", { solo: 1 }, true);
   }
   if (!conectarCon(document.getElementById("enl").value)) return mal("Ese enlace no sirve. Cópialo completo desde la hoja.");
-  ir("conexion", {}, true); probar();
+  volverA({ v: "conexion", p: {}, n: ruta.n - 1 }); probar();
 });
 
 // ---------- envío a Google Sheets ----------
@@ -768,7 +854,7 @@ async function traer() { // vuelve a llenar un celular nuevo con lo que ya está
   const r = await pedir({ traer: mover(hoy(), -GUARDA_DIAS) }); if (causa || !r) return verConex("mal");
   const tengo = new Set(TODO().map(x => x.id)), sumar = (l, n) => { const v = (n || []).filter(x => x.id && !tengo.has(x.id)).map(x => ({ ...x, act: Date.now(), enviado: true })); l.push(...v); l.sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora)); return v.filter(x => !x.anulado).length; };
   const n = sumar(D.regs, r.registros), g = sumar(D.gastos, r.gastos); sumar(D.cierres, r.cierres);
-  if (!guardar()) { leer(); return verConex("mal"); }
+  if (!guardar()) { leer(); ponSunat(); return verConex("mal"); }
   verConex("ok", n + g ? `Listo. Recuperaste ${cuantos(n)} y ${g === 1 ? "1 gasto" : g + " gastos"}.` : "Este celular ya tenía todo.");
 }
 addEventListener("online", enviar); addEventListener("offline", refrescarEstado);
@@ -779,22 +865,24 @@ addEventListener("beforeinstallprompt", e => { e.preventDefault(); instalar = e;
 
 // ---------- aplicación instalada ----------
 function abrirCierre(f) { // al tocar el aviso
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(f || "") || f > hoy()) f = hoy(); const c = cuentas(f); B = null; c.n || c.ng ? ACC.cerrar({ f }) : ir("midia");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f || "") || f > hoy()) f = hoy(); const c = cuentas(f); B = null; c.n || c.ng ? (cerrado(f) ? ir("cerrado", { f }, false, "", true) : ir("contar", { f }, false, "", true)) : ir("midia");
 }
+function abrirAviso(a) { B = null; if (a === "sunat") ir("sunat", {}, false, "", true); }
 function permisoListo() { if (lugarDe(ahora.v) >= 0 || ahora.v === "mas") repintar(); }
 
 // ---------- arranque ----------
 document.getElementById("barra").innerHTML = '<span id="marca" aria-hidden="true"><b></b></span>' + PARTES.map(([n, t, d, c]) => btn("", "parte", `<i>${d}</i>${t}`, `data-v="${n}" style="--c:${c}"`)).join("");
 const enlace = location.hash.startsWith("#c=") && conectarCon(location.hash), parametros = new URLSearchParams(location.search), atajo = parametros.get("a");
-history.replaceState({ v: "inicio", p: {} }, "", location.pathname);
-podar(); avisarApp(); ahora = { v: "servicio", p: {} }; colocar(); void marco.offsetWidth; // la cabellera entra desde las puntas hasta el rostro
+const previo = history.state && history.state.n || 0; // al recargar a mitad de camino, vuelve a la base
+history.replaceState({ v: "inicio", p: {}, n: 0 }, "", location.pathname); if (previo) { ruta.n = previo; retroceder(previo); }
+podar(); ponSunat(); if (!danado) guardar(); ahora = { v: "servicio", p: {} }; colocar(); void marco.offsetWidth; // la cabellera entra desde las puntas hasta el rostro
 pintar("inicio", {});
-if (enlace) { ir("conexion"); probar(); } else { if (atajo === "servicio") ACC.anotar({}); else if (atajo === "gasto") ACC.anotarGasto({}); else if (atajo === "cerrar") abrirCierre(parametros.get("f")); enviar(); }
+if (enlace) { ir("conexion"); probar(); } else { if (atajo === "servicio") ACC.anotar({}); else if (atajo === "gasto") ACC.anotarGasto({}); else if (atajo === "cerrar") abrirCierre(parametros.get("f")); else if (atajo === "sunat") abrirAviso("sunat"); enviar(); }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 document.addEventListener("visibilitychange", avisarApp);
 if (!VISTA && "serviceWorker" in navigator) {
   const habia = !!navigator.serviceWorker.controller; // llegó una versión nueva: se muestra al estar en el inicio, nunca a mitad de una anotación
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (habia && !nueva) { nueva = true; if (ahora.v === "inicio") location.reload(); } });
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (habia && !nueva) { nueva = true; if (ahora.v === "inicio" && !ruta.cola) location.reload(); } });
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 </script>
