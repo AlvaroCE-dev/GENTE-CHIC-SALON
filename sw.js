@@ -1,6 +1,6 @@
 // Guarda la página en el celular para que abra sin internet.
 // Muestra la copia guardada y, si hay señal, trae la versión nueva para la próxima vez.
-const CAJA = "registro-salon-v4";
+const CAJA = "registro-salon-v5";
 const ARCHIVOS = ["./", "index.html", "manifest.webmanifest", "nunito.woff2", "icono-192.png", "icono-512.png", "icono-180.png"];
 
 self.addEventListener("install", e => {
