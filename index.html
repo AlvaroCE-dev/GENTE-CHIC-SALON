@@ -221,6 +221,7 @@ input:focus { outline: none; border-color: var(--fucsia); }
 "use strict";
 const VISTA = false;    // la vista previa no se conecta con ninguna hoja
 const VERSION = 4;      // debe coincidir con la de Codigo.gs
+const EDICION = 6;      // la de la página: subirla aquí y en sw.js con cada cambio
 const DUENA = "Cristina";
 const LLAVE = "registro-salon-1";
 const APP = window.Salon || null; // solo existe dentro de la aplicación instalada: avisos y barra de estado
@@ -358,7 +359,7 @@ document.getElementById("melenas").innerHTML = Object.entries(TONOS).map(([n, t]
 let B = null;         // anotación en curso
 let monto = "", fresco = false;
 let lotes = {};       // pagos hechos en esta pantalla, para poder deshacer
-let bloqueo = 0, salto = null, instalar = null;
+let bloqueo = 0, salto = null, instalar = null, nueva = false;
 const quieto = matchMedia("(prefers-reduced-motion: reduce)");
 const PARTES = [["inicio", "Servicios", D_('<circle cx="12" cy="36" r="6"/><path d="M16 31L36 8M32 31L12 8"/><circle cx="36" cy="36" r="6"/>'), "#D0147B"], ["gastos", "Gastos", DIBUJOS.bolso, "#33577B"], ["midia", "Mi día", DIBUJOS.dia, "#1B1220"]];
 const lugarDe = v => PARTES.findIndex(x => x[0] === v);
@@ -372,6 +373,7 @@ addEventListener("popstate", e => { const s = e.state || { v: "inicio", p: {} };
 let pasoAntes = 0;
 function pintar(v, p, dir = "") {
   if (["quien", "precio", "pago", "nota", "cuando"].includes(v) && !B || !VISTAS[v]) { v = "inicio"; p = {}; }
+  if (nueva && v === "inicio") return location.reload();
   ahora = { v, p };
   const g = GASTO.has(v) || (B && B.gasto && ["precio", "pago", "nota", "cuando"].includes(v)), tema = g ? "gasto" : DIA.has(v) ? "dia" : "servicio", n = lugarDe(v);
   app.dataset.dir = dir; marco.dataset.tema = tema; marco.toggleAttribute("data-nav", n >= 0);
@@ -593,7 +595,7 @@ const VISTAS = {
     return tope("Mi día", "Ajustes") + `${btn("segundo", "ayudantes", "Ayudantes")}${VISTA ? "" : btn("segundo", "conexion", "Conexión con la hoja")}
       ${APP ? `<div><h2>Aviso en la noche</h2><p class="tenue">Te recuerda cerrar el día si anotaste algo y no lo cerraste.</p><div class="rapidos" style="margin-top:10px" role="group" aria-label="Hora del aviso">${[[19, "7:00"], [20, "8:00"], [21, "9:00"], [22, "10:00"], [-1, "No avisar"]].map(([x, t]) => btn("", "ponHora", t, `data-h="${x}" aria-pressed="${x === h}"${x === h ? ' style="background:var(--cabello);color:#fff"' : ""}`)).join("")}</div>${h < 0 ? "" : APP.permiso() ? btn("segundo", "probarAviso", "Ver un aviso de prueba", 'style="margin-top:12px"') : `<p class="nota espera" style="margin-top:12px">Los avisos están apagados en este celular.</p>${btn("segundo", "permitirAviso", "Permitir avisos", 'style="margin-top:12px"')}`}</div>` : ""}
       ${instalar ? btn("segundo", "instalar", "Poner en la pantalla del celular") : ""}${navigator.standalone === false ? '<p class="nota">Para tener el ícono: toca Compartir y luego «Agregar a inicio».</p>' : ""}
-      <div class="resto"></div>${VISTA ? '<p class="tenue centro">Vista previa: guarda solo en este navegador. La versión publicada en GitHub es la que se conecta con la hoja.</p>' : `<p class="tenue centro">Versión ${VERSION}${D.ultimo ? ". Último envío: " + new Date(D.ultimo).toLocaleString("es-PE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : ""}</p>`}`;
+      <div class="resto"></div>${VISTA ? '<p class="tenue centro">Vista previa: guarda solo en este navegador. La versión publicada en GitHub es la que se conecta con la hoja.</p>' : `<p class="tenue centro">Versión ${EDICION}${D.ultimo ? ". Último envío: " + new Date(D.ultimo).toLocaleString("es-PE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : ""}</p>`}`;
   },
   conexion() {
     const c = conex.e, [k, t] = estado(), m = malos(), pide = c === "ok" && !D.regs.length && conex.hay > 0;
@@ -790,7 +792,11 @@ pintar("inicio", {});
 if (enlace) { ir("conexion"); probar(); } else { if (atajo === "servicio") ACC.anotar({}); else if (atajo === "gasto") ACC.anotarGasto({}); else if (atajo === "cerrar") abrirCierre(parametros.get("f")); enviar(); }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 document.addEventListener("visibilitychange", avisarApp);
-if (!VISTA && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if (!VISTA && "serviceWorker" in navigator) {
+  const habia = !!navigator.serviceWorker.controller; // llegó una versión nueva: se muestra al estar en el inicio, nunca a mitad de una anotación
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (habia && !nueva) { nueva = true; if (ahora.v === "inicio") location.reload(); } });
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
 </script>
 </body>
 </html>
