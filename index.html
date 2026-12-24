@@ -249,7 +249,7 @@ a.principal.wa { background: var(--bien); }
 "use strict";
 const VISTA = false;    // la vista previa no se conecta con ninguna hoja
 const VERSION = 4;      // debe coincidir con la de Codigo.gs
-const EDICION = 9;      // la de la página: subirla aquí y en sw.js con cada cambio
+const EDICION = 10;     // la de la página: subirla aquí y en sw.js con cada cambio
 const DUENA = "Cristina";
 const LLAVE = "registro-salon-1";
 const APP = window.Salon || null; // solo existe dentro de la aplicación instalada: avisos y barra de estado
@@ -294,11 +294,13 @@ const nuevoId = () => Date.now().toString(36) + Math.random().toString(36).slice
 const servicio = n => D.servicios.find(s => s.nombre === n) || { nombre: n, pct: null, precio: null };
 const reg = id => D.regs.find(x => x.id === id), gasto = id => D.gastos.find(x => x.id === id);
 const porYape = x => x === "Yape";
-const delDia = f => D.regs.filter(r => !r.anulado && r.fecha === f);
+// Si se corrige un servicio ya pagado, lo que falta darle a la ayudante va en una anotación aparte, sin precio: su ID es el del servicio más "-a1", "-a2"...
+const esAjuste = r => /-a\d+$/.test(r.id), ajustes = r => D.regs.filter(x => !x.anulado && esAjuste(x) && x.id.startsWith(r.id + "-a"));
+const delDia = f => D.regs.filter(r => !r.anulado && r.fecha === f && !esAjuste(r));
 const gastosDe = f => D.gastos.filter(g => !g.anulado && g.fecha === f);
 function cuentas(f) {
   const l = delDia(f), g = gastosDe(f), p = D.regs.filter(r => !r.anulado && r.pagado && r.pagadoFecha === f && r.ayudante > 0);
-  const total = suma(l, r => r.precio), ayud = suma(l, r => r.ayudante), gastos = suma(g, x => x.monto);
+  const total = suma(l, r => r.precio), ayud = suma(D.regs.filter(r => !r.anulado && r.fecha === f), r => r.ayudante), gastos = suma(g, x => x.monto);
   // lo que debe haber en cada bolsillo: lo cobrado menos lo que salió de ahí
   const bolsillo = y => ({ cobrado: suma(l.filter(r => porYape(r.pago) === y), r => r.precio),
     salio: r2(suma(p.filter(r => porYape(r.pagadoCon) === y), r => r.ayudante) + suma(g.filter(x => x.de !== "Aparte" && porYape(x.de) === y), x => x.monto)) });
@@ -426,11 +428,28 @@ function podar() { // lo antiguo que ya está en la hoja deja de ocupar el celul
   D.regs = D.regs.filter(r => !viejo(r) || (!r.anulado && !r.pagado && r.ayudante > 0)); D.gastos = D.gastos.filter(g => !viejo(g)); D.cierres = D.cierres.filter(c => !viejo(c));
 }
 function tocar(x) { x.act = Math.max(Date.now(), (x.act || 0) + 1); x.enviado = false; delete x.malo; }
-function repartir(r) { // el porcentaje queda grabado en la anotación: si luego cambia, lo ya anotado no se mueve
-  const p = servicio(r.servicio).pct;
+function repartir(r, y) { // el porcentaje queda grabado en la anotación: si luego cambia en la hoja, lo ya anotado no se mueve. y: cómo estaba antes de corregir
+  const p = y && y.servicio === r.servicio && y.persona !== DUENA && y.pct || servicio(r.servicio).pct;
   if (!p) r.persona = DUENA;
   r.pct = r.persona === DUENA ? 100 : p;
   r.ayudante = r.persona === DUENA ? 0 : r2((r.precio + (r.adelanto || 0)) * p / 100); // el adelanto ya cobrado también cuenta para su parte
+}
+/** El adelanto de una cita. Lo que se recuperó de la hoja no lo trae: se deduce de lo que le tocaba a la ayudante. */
+const adelantoDe = r => r.adelanto !== undefined ? r.adelanto : /^Cita de /.test(r.nota || "") && r.pct && r.persona !== DUENA ? Math.max(0, Math.round(2 * ((r.ayudante + suma(ajustes(r), a => a.ayudante)) * 100 / r.pct - r.precio)) / 2) : 0;
+/** Lo que le toca según el precio de ahora. Si ya se le pagó, r.ayudante es lo que recibió. */
+const leToca = r => r.pct && r.persona !== DUENA ? r2((r.precio + adelantoDe(r)) * r.pct / 100) : r.ayudante;
+const yaPagado = r => !!r.pagado && r.ayudante > 0;
+function cuadrarPago(r, y) { // lo entregado no cambia; si ahora le toca más, la diferencia queda como deuda
+  const l = ajustes(r), falta = r2(r.ayudante - y.ayudante - suma(l.filter(a => a.pagado), a => a.ayudante)); let a = l.find(x => !x.pagado);
+  r.ayudante = y.ayudante;
+  if (falta > 0) {
+    if (!a) { a = { id: r.id + "-a" + (D.regs.filter(x => esAjuste(x) && x.id.startsWith(r.id + "-a")).length + 1), persona: r.persona, precio: 0, pago: r.pago, pagado: false, nota: "Diferencia por corregir el precio" }; D.regs.push(a); }
+    a.ayudante = falta; tocar(a);
+  } else if (a) { a.anulado = true; tocar(a); }
+}
+function quitarPago(r) { // vuelve a deberse completo
+  const t = leToca(r); r.pagado = false; delete r.pagadoFecha; delete r.pagadoCon; tocar(r); if (esAjuste(r)) return;
+  r.ayudante = t; ajustes(r).forEach(a => { a.anulado = true; tocar(a); });
 }
 
 // ---------- marca y dibujos ----------
@@ -591,7 +610,7 @@ const verMonto = () => monto ? sol(+monto) : "S/ 0";
 const caja = () => `<div class="caja ${monto ? "" : "vacia"}" id="monto" aria-live="polite">${verMonto()}</div>`;
 const teclado = () => `<div class="teclas">${["1", "2", "3", "4", "5", "6", "7", "8", "9", ".50", "0"].map(k => btn("", "tecla", k, `data-k="${k}"`)).join("")}${btn("texto", "tecla", "Borrar", 'data-k="x"')}</div>`;
 // Lo que suele cobrar o pagar por lo mismo, para no escribirlo de nuevo
-function habituales(l, n) { const m = new Map(); l.filter(r => !r.anulado && (r.servicio || r.tipo) === n).slice(-40).forEach(r => { const v = r.precio || r.monto; m.set(v, (m.get(v) || 0) + 1); }); return [...m].sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]).sort((a, b) => a - b); }
+function habituales(l, n) { const m = new Map(); l.filter(r => !r.anulado && (r.precio || r.monto) && (r.servicio || r.tipo) === n).slice(-40).forEach(r => { const v = r.precio || r.monto; m.set(v, (m.get(v) || 0) + 1); }); return [...m].sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]).sort((a, b) => a - b); }
 const EFECTIVO = DIBUJOS.billete, YAPE = DIBUJOS.celular;
 const conQue = d => ({ Yape: "Por Yape", Aparte: "Con otro dinero" }[d] || "En efectivo");
 
@@ -610,7 +629,7 @@ function avisoCita(l) { // una sola tarjeta: lo que más apura
 
 const VISTAS = {
   inicio() {
-    const f = hoy(), c = cuentas(f), ult = D.regs.filter(r => !r.anulado && r.fecha === f).slice(-3).reverse();
+    const f = hoy(), c = cuentas(f), ult = delDia(f).slice(-3).reverse();
     const dias = new Set([...D.regs, ...D.gastos].filter(r => !r.anulado && r.fecha < f && r.fecha >= mover(f, -7)).map(r => r.fecha)), olvido = [...dias].filter(x => !cerrado(x)).sort().pop(), pagos = porPagar().filter(x => x.n <= ANTES), pg = pagos[0], citas = porAtender();
     return `<div class="arriba">${MARCA}${pastilla()}</div>
       ${danado ? '<p class="nota error">No pude leer lo guardado antes en este celular. Avisa a quien te ayuda con la hoja antes de seguir.</p>' : ""}
@@ -780,8 +799,8 @@ const VISTAS = {
   // ---------- corregir ----------
   detalle(p) {
     const r = reg(p.id), id = `data-id="${esc(r.id)}"`, f = (t, v, a, b = "Cambiar") => `<div class="fila"><span><small>${t}</small>${v}</span>${a ? btn("chico", a, b, id) : ""}</div>`;
-    return tope("Corregir", "¿Qué está mal?") + (r.malo ? '<p class="nota error">La hoja no aceptó esta anotación. Corrige el dato o bórrala.</p>' : "") + `<div class="lista">${f("Servicio", esc(r.servicio), "cambiaServicio")}${f("Lo hizo", esc(r.persona), servicio(r.servicio).pct && !esAdelanto(r) ? "cambiaQuien" : "")}${f("Cobraste", sol(r.precio), "cambiaPrecio")}${f("Te pagó", conQue(r.pago), "cambiaPago")}${f("Cuándo", mayus(esc(dia(r.fecha))) + (r.hora ? ", " + r.hora : ""), "cambiaDia")}${f("Nota", r.nota ? esc(r.nota) : "Sin nota", "cambiaNota", r.nota ? "Cambiar" : "Escribir")}</div>
-      ${r.pagado && r.ayudante ? `<p class="nota espera">Ya le pagaste a ${esc(r.persona)} por este servicio. Si lo cambias, revisa ese pago.</p>` : ""}
+    return tope("Corregir", "¿Qué está mal?") + (r.malo ? '<p class="nota error">La hoja no aceptó esta anotación. Corrige el dato o bórrala.</p>' : "") + `<div class="lista">${f("Servicio", esc(r.servicio), "cambiaServicio")}${f("Lo hizo", esc(r.persona), (servicio(r.servicio).pct || r.ayudante) && !esAdelanto(r) && !yaPagado(r) ? "cambiaQuien" : "")}${f("Cobraste", sol(r.precio), "cambiaPrecio")}${f("Te pagó", conQue(r.pago), "cambiaPago")}${f("Cuándo", mayus(esc(dia(r.fecha))) + (r.hora ? ", " + r.hora : ""), "cambiaDia")}${f("Nota", r.nota ? esc(r.nota) : "Sin nota", "cambiaNota", r.nota ? "Cambiar" : "Escribir")}</div>
+      ${yaPagado(r) ? notaPago(r) + btn("segundo", "preguntaQuitar", "Quitar el pago", id) : ""}
       <div class="resto"></div>${btn("principal", "inicio", "Está bien así")}${btn("segundo mal", "preguntaBorrar", "Borrar esta anotación", id)}`;
   },
   detalleGasto(p) {
@@ -801,6 +820,10 @@ const VISTAS = {
   borrar(p) {
     const r = reg(p.id);
     return tope("Borrar", `¿Borrar ${esc(r.servicio)} de ${sol(r.precio)}?`, { sub: "Ya no sumará en tus cuentas." }) + `<div class="resto"></div>${btn("principal", "atras", "No, dejarla")}${btn("segundo mal", "borrar", "Sí, borrar", `data-id="${esc(r.id)}"`)}`;
+  },
+  quitar(p) {
+    const r = reg(p.id);
+    return tope("Quitar el pago", `¿No le pagaste a ${esc(r.persona)}?`, { sub: `Volverás a deberle ${sol(leToca(r))} por ${esc(r.servicio)}.` }) + `<div class="resto"></div>${btn("principal", "atras", "Sí le pagué, dejarlo")}${btn("segundo mal", "quitarPago", "No le pagué, quitarlo", `data-id="${esc(r.id)}"`)}`;
   },
   borrarGasto(p) {
     const g = gasto(p.id);
@@ -843,8 +866,8 @@ const VISTAS = {
   pagos(p) {
     const m = new Map(deudas()); Object.entries(lotes).forEach(([n, l]) => { if (!m.has(n)) m.set(n, l.monto); });
     return tope(p.f ? "Cerrar " + esc(dia(p.f)) : "Ayudantes", "Paga a tus ayudantes", { paso: p.f ? 1 : 0, sub: m.size ? "Toca cómo le pagaste cuando ya se lo hayas dado." : "" })
-      + (m.size ? `<div>${[...m].sort((a, b) => D.ayudantes.indexOf(a[0]) - D.ayudantes.indexOf(b[0])).map(([n, x]) => { const l = lotes[n], hecho = l && !deudas().some(d => d[0] === n), k = hecho ? l.ids.length : debidos().filter(r => r.persona === n).length;
-        return `<div class="ayud"><div class="fila">${avatar(n)}<span>${esc(n)}<small>${cuantos(k)}</small></span><span class="monto">${sol(x)}</span></div>${hecho ? btn("segundo", "deshacer", `Pagado${l.con === "Yape" ? " por Yape" : " en efectivo"}. Deshacer`, `data-n="${esc(n)}"`) : `<div class="cobro">${btn("", "pagar", EFECTIVO + "Efectivo", `data-n="${esc(n)}" data-p="Efectivo"`)}${btn("", "pagar", YAPE + "Yape", `data-n="${esc(n)}" data-p="Yape"`)}</div>`}</div>`; }).join("")}</div>` : '<p class="nota">No le debes a nadie.</p>')
+      + (m.size ? `<div>${[...m].sort((a, b) => D.ayudantes.indexOf(a[0]) - D.ayudantes.indexOf(b[0])).map(([n, x]) => { const l = lotes[n], hecho = l && !deudas().some(d => d[0] === n), k = hecho ? D.regs.filter(r => l.ids.includes(r.id)) : debidos().filter(r => r.persona === n);
+        return `<div class="ayud"><div class="fila">${avatar(n)}<span>${esc(n)}<small>${porQue(k)}</small></span><span class="monto">${sol(x)}</span></div>${hecho ? btn("segundo", "deshacer", `Pagado${l.con === "Yape" ? " por Yape" : " en efectivo"}. Deshacer`, `data-n="${esc(n)}"`) : `<div class="cobro">${btn("", "pagar", EFECTIVO + "Efectivo", `data-n="${esc(n)}" data-p="Efectivo"`)}${btn("", "pagar", YAPE + "Yape", `data-n="${esc(n)}" data-p="Yape"`)}</div>`}</div>`; }).join("")}</div>` : '<p class="nota">No le debes a nadie.</p>')
       + `<div class="resto"></div>${btn("principal", p.f ? "terminar" : "parte", p.f ? "Terminar" : "Listo", p.f ? `data-f="${p.f}"` : 'data-v="midia"')}`;
   },
   cerrado(p) {
@@ -879,16 +902,33 @@ const VISTAS = {
   }
 };
 const filaCita = c => `<button type="button" class="fila" data-act="verCita" data-id="${esc(c.id)}">${dibujo(c.servicio)}<span>${esc(c.nombre)}<small>${esc(c.servicio)}, ${faltaDias(c.fecha) === 0 || faltaDias(c.fecha) === 1 ? "" : esc(diaCita(c.fecha).replace(/^el /, "")) + ", "}${horaBonita(c.hora)}</small></span>${c.estado === "atendida" ? `<span class="verde" style="font-weight:800">Vino</span>` : c.estado === "cancelada" ? `<span class="tenue">Canceló</span>` : c.precio ? `<span class="monto">${sol(saldo(c))}<small>falta</small></span>` : ""}</button>`;
+const notaPago = r => { const l = ajustes(r), dado = r2(r.ayudante + suma(l.filter(a => a.pagado), a => a.ayudante)), debe = suma(l.filter(a => !a.pagado), a => a.ayudante), mas = r2(dado - leToca(r));
+  return `<p class="nota espera">Ya le pagaste ${sol(dado)} a ${esc(r.persona)}.${debe ? ` Todavía le debes ${sol(debe)}.` : mas > 0 ? ` Con este precio le tocaban ${sol(leToca(r))}: le diste ${sol(mas)} de más.` : ""}</p>`; };
+/** Por qué se le debe: los servicios y, aparte, lo que faltó de los ya pagados. */
+const porQue = l => { const s = l.filter(r => !esAjuste(r)).length, a = [...new Set(l.filter(esAjuste).map(r => r.servicio))]; return [s ? cuantos(s) : "", a.length ? "lo que faltó de " + a.map(esc).join(", ") : ""].filter(Boolean).join(" y "); };
 const filaReg = r => `<button type="button" class="fila" data-act="detalle" data-id="${esc(r.id)}">${dibujo(r.servicio)}<span>${esc(r.servicio)}<small>${[r.hora, esc(r.persona), porYape(r.pago) && "Yape", r.nota && esc(r.nota)].filter(Boolean).join(", ")}</small></span><span class="monto">${sol(r.precio)}</span></button>`;
 const filaGasto = g => `<button type="button" class="fila" data-act="detalleGasto" data-id="${esc(g.id)}">${iconoG(g)}<span>${esc(tituloG(g))}<small>${[g.fecha === hoy() ? g.hora : mayus(esc(dia(g.fecha)).replace(/^el /, "")), g.nota && esc(esSunat(g) ? g.nota.slice(14) : g.nota)].filter(Boolean).join(", ")}</small></span><span class="monto azul">− ${sol(g.monto)}</span></button>`;
 
 // ---------- acciones ----------
-const sinEspacio = () => { app.insertAdjacentHTML("afterbegin", '<p class="nota error" role="alert">No se pudo guardar. El celular está lleno o en modo incógnito. Anótalo en papel.</p>'); colocar(); scrollTo(0, 0); };
+const avisar = t => { app.querySelectorAll(":scope > .nota.error[role=alert]").forEach(n => n.remove()); app.insertAdjacentHTML("afterbegin", `<p class="nota error" role="alert">${t}</p>`); colocar(); scrollTo(0, 0); };
+const sinEspacio = () => avisar("No se pudo guardar. El celular está lleno o en modo incógnito. Anótalo en papel.");
 const vibra = () => { if (navigator.vibrate) navigator.vibrate(35); };
 function aPrecio(v) { monto = v ? String(v) : ""; if (/\.5$/.test(monto)) monto += "0"; fresco = true; ir("precio"); }
 function corregir(cambio) { // aplica un cambio puntual a una anotación o un gasto que ya existe
-  const g = B.gasto, x = g ? gasto(B.id) : reg(B.id), antes = JSON.stringify(x); Object.assign(x, cambio); if (!g) { repartir(x); sincronizar(x); } tocar(x);
-  if (!guardar()) { Object.assign(x, JSON.parse(antes)); return sinEspacio(); }
+  const g = B.gasto, x = g ? gasto(B.id) : reg(B.id), y = JSON.parse(JSON.stringify(x)), copia = JSON.stringify([D.regs, D.gastos, D.citas]), volver = () => { [D.regs, D.gastos, D.citas] = JSON.parse(copia); };
+  if (!g) y.adelanto = adelantoDe(y);
+  Object.assign(x, cambio);
+  if (!g) {
+    if (["servicio", "persona", "precio"].some(k => x[k] !== y[k])) { // una nota, el día o cómo pagó no mueven el reparto
+      if (y.adelanto) x.adelanto = y.adelanto;
+      repartir(x, y);
+      if (yaPagado(y)) { if (x.persona !== y.persona) { volver(); return avisar(`Ya le pagaste a ${esc(y.persona)} por este servicio. Vuelve atrás, toca «Quitar el pago» y luego cámbialo.`); } cuadrarPago(x, y); }
+    }
+    ajustes(x).forEach(a => { if (["fecha", "hora", "servicio", "pct"].some(k => a[k] !== x[k])) { a.fecha = x.fecha; a.hora = x.hora; a.servicio = x.servicio; a.pct = x.pct; tocar(a); } });
+    sincronizar(x);
+  }
+  tocar(x);
+  if (!guardar()) { volver(); return sinEspacio(); }
   const o = B.origen; B = null; enviar(); volverA(o);
 }
 const editar = (v, g) => d => { B = g ? { gasto: 1, ...gasto(d.id) } : { ...reg(d.id) }; B.origen = { ...ahora, n: ruta.n }; v === "precio" ? aPrecio(g ? B.monto : B.precio) : ir(v, v === "servicio" ? { todos: 1 } : {}); };
@@ -977,8 +1017,10 @@ const ACC = {
   ponPago: d => corregir(B.gasto ? { de: d.p } : { pago: d.p }),
   ponDia: d => corregir(d.f === B.fecha ? {} : { fecha: d.f, hora: d.f === hoy() ? horaYa() : "" }),
   preguntaBorrar: d => ir("borrar", { id: d.id }), preguntaBorrarGasto: d => ir("borrarGasto", { id: d.id }),
-  borrar: d => { const r = reg(d.id); r.anulado = true; tocar(r); sincronizar(r); if (!guardar()) { r.anulado = false; return sinEspacio(); } enviar(); ir("inicio"); },
+  borrar: d => { const r = reg(d.id), l = [r, ...ajustes(r)]; l.forEach(x => { x.anulado = true; tocar(x); }); sincronizar(r); if (!guardar()) { l.forEach(x => { x.anulado = false; }); return sinEspacio(); } enviar(); ir("inicio"); },
   borrarGasto: d => { const g = gasto(d.id); g.anulado = true; tocar(g); if (!guardar()) { g.anulado = false; return sinEspacio(); } enviar(); ir("gastos"); },
+  preguntaQuitar: d => ir("quitar", { id: d.id }),
+  quitarPago: d => { const copia = JSON.stringify(D.regs); quitarPago(reg(d.id)); if (!guardar()) { D.regs = JSON.parse(copia); return sinEspacio(); } enviar(); history.back(); },
   verDia: d => ir("lista", { f: d.f }, ahora.v === "lista", ahora.v === "lista" && d.f < ahora.p.f ? "volver" : "ir"),
   cerrar: d => cerrado(d.f) ? ir("cerrado", { f: d.f }) : ir("contar", { f: d.f }),
   cuadra: d => { const c = cuentas(d.f); cerrarDia(d.f, c.debeEf, c.debeYa); },
@@ -989,7 +1031,7 @@ const ACC = {
   pagar: d => { const l = debidos().filter(r => r.persona === d.n); l.forEach(r => { r.pagado = true; r.pagadoFecha = hoy(); r.pagadoCon = d.p; tocar(r); });
     if (!guardar()) { l.forEach(r => { r.pagado = false; }); return sinEspacio(); }
     vibra(); lotes[d.n] = { ids: l.map(r => r.id), monto: suma(l, r => r.ayudante), con: d.p }; repintar(); enviar(); },
-  deshacer: d => { D.regs.forEach(r => { if (lotes[d.n].ids.includes(r.id)) { r.pagado = false; delete r.pagadoFecha; delete r.pagadoCon; tocar(r); } }); delete lotes[d.n]; guardar(); repintar(); enviar(); },
+  deshacer: d => { D.regs.forEach(r => { if (lotes[d.n].ids.includes(r.id)) quitarPago(r); }); delete lotes[d.n]; guardar(); repintar(); enviar(); },
   terminar: d => ir("cerrado", { f: d.f }, false, "", true),
   mas: () => ir("mas"),
   sunat: () => ir("sunat"), sunatDia: () => ir("sunatDia"),
