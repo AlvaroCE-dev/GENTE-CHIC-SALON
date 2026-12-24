@@ -189,6 +189,22 @@ input:focus { outline: none; border-color: var(--fucsia); }
 .paso-dia button { height: 76px; border-radius: 50%; background: #E1EAF3; color: #27456A; font-size: 38px; font-weight: 800; padding: 0; }
 .paso-dia b { display: block; font-size: 68px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
 
+/* citas, pagos y límite */
+.sono { min-height: 66px; } .sono > i { background: var(--niebla); } .sono[aria-pressed=true] > i { background: var(--cabello); }
+form[data-form=cita], form[data-form=fijo] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+form .dos { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+form .dos input { padding: 15px 12px; font-size: 18px; min-width: 0; min-height: 62px; }
+.trato { justify-content: flex-start; margin-top: -4px; }
+.trato button[aria-pressed=true] { background: var(--cabello); color: #fff; }
+a.principal.wa { background: var(--bien); }
+.monto small { display: block; font-size: 15px; font-weight: 600; color: var(--tenue); text-align: right; }
+.tope-rus { position: relative; height: 36px; margin-top: 10px; }
+.tope-rus::before { content: ""; position: absolute; inset: 0; border-radius: 18px; background: #E1EAF3; }
+.tope-rus b { position: absolute; inset: 0; border-radius: 18px; background: #33577B; }
+.tope-rus u { position: absolute; left: 62.5%; top: -6px; width: 4px; height: 48px; border-radius: 2px; background: #D0147B; }
+.marcas { position: relative; height: 24px; margin-top: 8px; font-size: 16px; font-weight: 800; }
+.marcas span { position: absolute; right: 0; color: var(--tenue); } .marcas span:first-child { left: 62.5%; right: auto; transform: translateX(-50%); color: #D0147B; }
+
 /* conexión: un mechón une el celular con la hoja */
 .union { display: grid; grid-template-columns: 84px 1fr 84px; align-items: center; }
 .union > i { display: grid; place-items: center; width: 84px; aspect-ratio: 1; border-radius: 50%; font-style: normal; }
@@ -233,7 +249,7 @@ input:focus { outline: none; border-color: var(--fucsia); }
 "use strict";
 const VISTA = false;    // la vista previa no se conecta con ninguna hoja
 const VERSION = 4;      // debe coincidir con la de Codigo.gs
-const EDICION = 7;      // la de la página: subirla aquí y en sw.js con cada cambio
+const EDICION = 9;      // la de la página: subirla aquí y en sw.js con cada cambio
 const DUENA = "Cristina";
 const LLAVE = "registro-salon-1";
 const APP = window.Salon || null; // solo existe dentro de la aplicación instalada: avisos y barra de estado
@@ -249,7 +265,7 @@ const SERVICIOS = [
 ].map(([nombre, pct, precio]) => ({ nombre, pct, precio }));
 
 const marco = document.getElementById("marco"), app = document.getElementById("app");
-const VACIO = () => ({ regs: [], gastos: [], cierres: [], servicios: SERVICIOS, ayudantes: [], nuevas: [], url: "", clave: "", hoja: "", ultimo: 0, sunat: null });
+const VACIO = () => ({ regs: [], gastos: [], cierres: [], servicios: SERVICIOS, ayudantes: [], nuevas: [], url: "", clave: "", hoja: "", ultimo: 0, sunat: null, citas: [], fijos: [], conCitas: false });
 let D = VACIO(), danado = false, crudo = null;
 function leer() {
   crudo = localStorage.getItem(LLAVE); if (!crudo) return;
@@ -265,13 +281,15 @@ const fechaDe = d => d.getFullYear() + "-" + dos(d.getMonth() + 1) + "-" + dos(d
 const hoy = () => fechaDe(new Date());
 const horaYa = () => { const d = new Date(); return dos(d.getHours()) + ":" + dos(d.getMinutes()); };
 const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
-const sol = n => { n = r2(n); return "S/ " + (Number.isInteger(n) ? n : n.toFixed(2)); };
+const sol = n => { n = r2(n); return "S/ " + n.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }); };
 const suma = (l, f) => r2(l.reduce((a, x) => a + f(x), 0));
 const mayus = t => t[0].toUpperCase() + t.slice(1);
 const aFecha = f => { const [a, m, d] = f.split("-").map(Number); return new Date(a, m - 1, d); };
 const mover = (f, n) => { const d = aFecha(f); d.setDate(d.getDate() + n); return fechaDe(d); };
 const dia = f => f === hoy() ? "hoy" : f === mover(hoy(), -1) ? "ayer" : "el " + aFecha(f).toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "long" }).replace(",", "");
 const cuantos = n => n === 1 ? "1 servicio" : n + " servicios";
+const esAdelanto = r => /^Adelanto de /.test(r.nota || "");
+const cuantosDe = c => [c.n - c.na || !c.na ? cuantos(c.n - c.na) : "", c.na ? (c.na === 1 ? "1 adelanto" : c.na + " adelantos") : ""].filter(Boolean).join(" y ");
 const nuevoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const servicio = n => D.servicios.find(s => s.nombre === n) || { nombre: n, pct: null, precio: null };
 const reg = id => D.regs.find(x => x.id === id), gasto = id => D.gastos.find(x => x.id === id);
@@ -285,7 +303,7 @@ function cuentas(f) {
   const bolsillo = y => ({ cobrado: suma(l.filter(r => porYape(r.pago) === y), r => r.precio),
     salio: r2(suma(p.filter(r => porYape(r.pagadoCon) === y), r => r.ayudante) + suma(g.filter(x => x.de !== "Aparte" && porYape(x.de) === y), x => x.monto)) });
   const e = bolsillo(false), y = bolsillo(true), debeEf = Math.max(0, r2(e.cobrado - e.salio)), debeYa = Math.max(0, r2(y.cobrado - y.salio));
-  return { n: l.length, ng: g.length, total, ayud, gastos, queda: r2(total - ayud - gastos), enYape: y.cobrado, pagado: suma(p, r => r.ayudante), deCaja: suma(g.filter(x => x.de !== "Aparte"), x => x.monto),
+  return { n: l.length, na: l.filter(esAdelanto).length, ng: g.length, total, ayud, gastos, queda: r2(total - ayud - gastos), enYape: y.cobrado, pagado: suma(p, r => r.ayudante), deCaja: suma(g.filter(x => x.de !== "Aparte"), x => x.monto),
     debeEf, debeYa, esperado: r2(debeEf + debeYa) };
 }
 const debidos = () => D.regs.filter(r => !r.anulado && !r.pagado && r.ayudante > 0);
@@ -313,14 +331,85 @@ const tocaSunat = () => { if (!D.sunat.avisar) return null; const m = cuota(); r
 const elDia = f => "el " + +f.slice(8) + " de " + nombreMes(f);
 const frase = n => n > 1 ? `SUNAT: pagas en ${n} días` : n === 1 ? "SUNAT: pagas mañana" : n === 0 ? "SUNAT: hoy te toca pagar" : "Falta pagar SUNAT";
 const detalleSunat = (m, n) => n < 0 ? `Te tocaba ${elDia(vence(m))}. Si ya pagaste, márcalo aquí.` : `Te toca ${elDia(vence(m))}.`;
-/** Un aviso por día, desde dos días antes hasta que marque el pago. El celular los guarda y los muestra aunque no abra la aplicación. */
+/** Todo lo que el celular debe avisar más adelante. Lo guarda la aplicación y suena aunque nadie la abra. */
 function agenda() {
-  if (!D.sunat.avisar) return ""; const m = cuota(), v = vence(m), l = [], ya = hoy() + "T" + horaYa();
-  for (let f = mover(v, -ANTES) > hoy() ? mover(v, -ANTES) : hoy(); l.length < 75; f = mover(f, 1)) {
-    const n = Math.round((aFecha(v) - aFecha(f)) / 864e5), t = f + "T" + HORA_SUNAT; if (t > ya) l.push([t, "sunat", frase(n), detalleSunat(m, n).replace("márcalo aquí", "toca y márcalo"), "Pagar ahora", SUNAT_PAGAR].join("\t")); else if (f > hoy()) break;
+  const l = [], ya = ahoraT(), pon = (t, a, tit, txt, bot = "", url = "") => { if (t > ya) l.push([t, a, tit, txt, bot, url].map(x => String(x).replace(/[\t\n\u00a0]/g, " ")).join("\t")); };
+  const cada = (v, hora, f) => { for (let d = mover(v, -ANTES) > hoy() ? mover(v, -ANTES) : hoy(), n = 0; n < 45; d = mover(d, 1), n++) f(d + "T" + hora, Math.round((aFecha(v) - aFecha(d)) / 864e5)); };
+  if (D.sunat.avisar) { const m = cuota(); cada(vence(m), HORA_SUNAT, (t, n) => pon(t, "sunat", frase(n), detalleSunat(m, n).replace("márcalo aquí", "toca y márcalo"), "Pagar ahora", SUNAT_PAGAR)); }
+  if (puedeCitas()) {
+    const pagos = new Map(); // los demás pagos del mismo día van en un solo aviso
+    D.fijos.forEach(p => { const v = venceFijo(p, cuotaFijo(p)); cada(v, "10:05", (t, n) => pagos.set(t, [...(pagos.get(t) || []), { nombre: p.nombre, n }])); });
+    [...pagos].forEach(([t, x]) => pon(t, "fijos", x.length === 1 ? frasePago(x[0]) : `Pagos: ${x.map(y => y.nombre).join(", ")}`, "Cuando pagues, toca aquí y márcalo."));
+    const dias = new Map();
+    porAtender().forEach(c => {
+      dias.set(c.fecha, [...(dias.get(c.fecha) || []), c]);
+      const t = horaRecordar(c), n = c.nombre; if (c.rec || c.hecha >= t) return;
+      if (c.cel) pon(t, "recordar-" + c.id, "Recuérdale a " + n, `Su cita es ${t.slice(0, 10) < c.fecha ? "mañana" : "hoy"} a las ${horaBonita(c.hora)} Toca y envía el mensaje.`); else pon(t, "cita-" + c.id, `${n} viene a las ${horaBonita(c.hora)}`, `${c.servicio}. No tiene celular anotado.`);
+    });
+    dias.forEach((x, f) => pon(mover(f, -1) + "T19:00", "citas", x.length === 1 ? `Mañana viene ${x[0].nombre}` : `Mañana tienes ${x.length} citas`, x.map(c => `${horaBonita(c.hora)} ${c.nombre}`).join(", ")));
   }
-  return l.join("\n");
+  return l.sort().join("\n");
 }
+
+// ---------- citas ----------
+const ENLACE_MAPA = "https://www.google.com/maps/search/?api=1&query=Gente%20Chic%20Sal%C3%B3n&query_place_id=ChIJo-3XZ7ZrXZERXvuIRfdEg3U";
+const ENLACE_RESENA = "https://search.google.com/local/writereview?placeid=ChIJo-3XZ7ZrXZERXvuIRfdEg3U";
+const DIAS = "domingo lunes martes miércoles jueves viernes sábado".split(" ");
+const cita = id => D.citas.find(x => x.id === id);
+const ahoraT = () => hoy() + "T" + horaYa(), cuandoT = c => c.fecha + "T" + c.hora;
+const horaBonita = h => { const [a, m] = h.split(":").map(Number); return `${a % 12 || 12}:${dos(m)} ${a < 12 ? "a.\u00a0m." : "p.\u00a0m."}`; };
+const fechaBonita = f => `${DIAS[aFecha(f).getDay()]} ${+f.slice(8)} de ${nombreMes(f)}`;
+const diaCita = f => f === hoy() ? "hoy" : f === mover(hoy(), 1) ? "mañana" : f === mover(hoy(), -1) ? "ayer" : "el " + fechaBonita(f);
+const porAtender = () => D.citas.filter(c => c.estado === "pendiente").sort((a, b) => cuandoT(a).localeCompare(cuandoT(b)));
+const saldo = c => c.precio ? Math.max(0, r2(c.precio - c.adelanto)) : 0;
+/** El recordatorio va dos horas antes. Si la cita es muy temprano, va la noche anterior para no despertar a nadie. */
+const horaRecordar = c => { if (c.hora < "09:00") return mover(c.fecha, -1) + "T19:00"; const [h, m] = c.hora.split(":").map(Number); return c.fecha + "T" + dos(h - 2) + ":" + dos(m); };
+const tocaRecordar = c => c.estado === "pendiente" && !!c.cel && !c.rec && c.hecha < horaRecordar(c) && ahoraT() >= horaRecordar(c) && ahoraT() < cuandoT(c);
+const pasada = c => c.estado === "pendiente" && ahoraT() >= cuandoT(c);
+const yaOpino = cel => D.citas.some(c => c.cel === cel && c.res); // la reseña se pide una sola vez a cada persona
+const TEXTOS = {
+  conf: c => `¡Hola, ${c.nombre}! 💖 Tu cita en *Gente Chic Salón* ya está separada:\n📅 *${mayus(fechaBonita(c.fecha))}, ${horaBonita(c.hora)}*\n📍 Cómo llegar: ${ENLACE_MAPA}\n${c.adelanto ? `Recibí tu adelanto de ${sol(c.adelanto)}${saldo(c) ? `; quedan ${sol(saldo(c))} para ese día` : ""}.\n` : ""}Si necesitas cambiarla o tienes alguna duda, escríbeme con confianza. ¡Gracias por elegirnos!`,
+  rec: c => `¡Hola, ${c.nombre}! 😊 ${mayus(diaCita(c.fecha))} te espero a las *${horaBonita(c.hora)}* en *Gente Chic Salón* para tu cambio de look ✨\n📍 ${ENLACE_MAPA}\nSi deseas cambiar el horario o cancelar tu cita, escríbeme con toda confianza y lo coordinamos.`,
+  res: c => `¡Gracias por tu visita, ${c.nombre}! ✨ Fue un gusto atenderte.\n¿Me harías un favor? Si tienes un minuto, cuéntanos en Google cómo te fue: ${ENLACE_RESENA}\nTu opinión nos ayuda mucho. Y si no puedes, no te preocupes, ¡siempre serás ${c.trato === "o" ? "bienvenido" : "bienvenida"}! 💖`
+};
+const enlaceWa = (c, m) => `https://wa.me/51${c.cel}` + (TEXTOS[m] ? "?text=" + encodeURIComponent(TEXTOS[m](c).replace(/\u00a0/g, " ")) : "");
+const botonWa = (c, m, t, cls = "segundo") => `<a class="${cls}${cls === "principal" ? " wa" : ""}" href="${esc(enlaceWa(c, m))}" target="_blank" rel="noopener" data-act="wa" data-id="${esc(c.id)}" data-m="${m}">${t}</a>`;
+const puedeCitas = () => !!(APP && APP.quitar); // los avisos de citas llegaron con la aplicación 1.2
+/** Si corrige o borra el dinero de una cita, la cita se entera. */
+function sincronizar(r) {
+  if (!r.cita) return; const c = cita(r.cita); if (!c) return;
+  if (c.regAd === r.id) { c.adelanto = r.anulado ? 0 : r.precio; tocar(c); }
+  if (c.regFin === r.id && r.anulado) { c.estado = "pendiente"; delete c.regFin; tocar(c); }
+}
+
+// ---------- pagos fijos del mes ----------
+const FIJOS = [["Alquiler", "casa", "Alquiler"], ["Luz", "foco", "Luz, agua e internet"], ["Agua", "gota", "Luz, agua e internet"], ["Internet", "celular", "Luz, agua e internet"], ["Otro", "otro", "Otro gasto"]];
+const fijo = id => D.fijos.find(x => x.id === id), dibujoF = p => (FIJOS.find(x => x[0] === p.nombre) || FIJOS[4])[1];
+const notaFijo = (p, m) => `${p.nombre} de ${nombreMes(m, true)}`;
+const venceFijo = (p, m) => { const [a, x] = m.split("-").map(Number); return m + "-" + dos(Math.min(p.dia, new Date(a, x, 0).getDate())); };
+const pagadoFijo = (p, m) => { const id = p.hechos[m], g = id && gasto(id); return !!id && !(g && g.anulado) || D.gastos.some(x => !x.anulado && x.nota === notaFijo(p, m)); };
+const cuotaFijo = p => { let m = p.desde; while (pagadoFijo(p, m)) m = mesMas(m, 1); return m; };
+const faltaDias = f => Math.round((aFecha(f) - aFecha(hoy())) / 864e5);
+const primeraCuota = d => +hoy().slice(8) > d ? mesMas(hoy().slice(0, 7), 1) : hoy().slice(0, 7);
+/** SUNAT y los demás pagos en una sola lista, lo más urgente primero. */
+const porPagar = () => [...(D.sunat.avisar ? [{ sunat: 1, nombre: "SUNAT", f: vence(cuota()) }] : []), ...D.fijos.map(p => ({ id: p.id, nombre: p.nombre, monto: p.monto, f: venceFijo(p, cuotaFijo(p)) }))].map(x => ({ ...x, n: faltaDias(x.f) })).sort((a, b) => a.n - b.n);
+const frasePago = x => x.n > 1 ? `${x.nombre}: pagas en ${x.n} días` : x.n === 1 ? `${x.nombre}: pagas mañana` : x.n === 0 ? `${x.nombre}: hoy te toca pagar` : `Falta pagar ${x.nombre}`;
+
+const SONIDOS = [["marimba", "Marimba", "Cuatro notas alegres que suben"], ["campanita", "Campanita", "Dos toques brillantes"], ["zampona", "Zampoña", "Una melodía corta del altiplano"], ["tijeras", "Tijeras", "Dos cortes y una campanita"], ["suave", "Suave", "Dos notas bajas y tranquilas"], ["celular", "El de mi celular", "El mismo de tus otros avisos"]];
+const puedeSonar = () => !!(APP && APP.ponerSonidoDe); // un sonido por cada clase de aviso: desde la aplicación 1.3
+const AVISOS = [["citas", "Citas", "Recordarle a cada clienta y quién viene mañana", "calendario"], ["pagos", "Pagos", "SUNAT, alquiler, luz y los demás del mes", "recibo"], ["cierre", "Cerrar el día", "En la noche, si falta contar el dinero", "dia"]]; // las mismas clases que en Canal.java
+const sonidoDe = t => SONIDOS.find(x => x[0] === APP.sonidoDe(t)) || SONIDOS[0];
+
+// ---------- límite del Nuevo RUS ----------
+const TOPES = [5000, 8000], soles = n => "S/ " + Math.round(n).toLocaleString("en-US");
+function limite(m) { // SUNAT mira lo vendido y lo comprado del mes; vale el mayor
+  const de = l => l.filter(x => !x.anulado && x.fecha.slice(0, 7) === m), ventas = suma(de(D.regs), r => r.precio), compras = suma(de(D.gastos).filter(g => ["Productos", "Herramientas"].includes(g.tipo)), g => g.monto), v = Math.max(ventas, compras);
+  return { ventas, compras, v, cuota: v > TOPES[1] ? 0 : v > TOPES[0] ? 50 : 20, avisa: v > TOPES[1] ? 3 : v >= TOPES[1] * .85 ? 2 : v > TOPES[0] ? 1 : v >= TOPES[0] * .8 ? 1 : 0 };
+}
+function fraseLimite(l) {
+  return l.v > TOPES[1] ? "Pasaste los S/ 8,000 del mes. Pregunta a SUNAT: podrías tener que cambiar de régimen." : l.v > TOPES[0] ? (l.avisa === 2 ? `Te faltan ${soles(TOPES[1] - l.v)} para llegar a S/ 8,000, el tope del Nuevo RUS.` : "Pasaste los S/ 5,000: este mes la cuota es de S/ 50.") : `Te faltan ${soles(TOPES[0] - l.v)} para pasar a la cuota de S/ 50.`;
+}
+
 const puedeAgenda = () => !!(APP && APP.agenda); // la aplicación instalada antes de la 1.1 no lo tiene
 
 function guardar() {
@@ -328,7 +417,7 @@ function guardar() {
   catch (e) { return false; }
 }
 // La aplicación instalada recuerda en la noche si el día quedó abierto
-function avisarApp() { if (!APP) return; try { const f = hoy(), c = cuentas(f); APP.dia(f, c.n, (c.n > 0 || c.ng > 0) && !cerrado(f)); if (puedeAgenda()) APP.agenda(agenda(), !!tocaSunat()); } catch (e) { /* el aviso nunca debe impedir guardar */ } }
+function avisarApp() { if (!APP) return; try { const f = hoy(), c = cuentas(f); APP.dia(f, c.n, (c.n > 0 || c.ng > 0) && !cerrado(f)); if (puedeAgenda()) APP.agenda(agenda(), !!tocaSunat()); if (puedeCitas() && !porPagar().some(x => !x.sunat && x.n <= ANTES)) APP.quitar("fijos"); } catch (e) { /* el aviso nunca debe impedir guardar */ } }
 // Si la página está abierta dos veces (navegador e ícono), ninguna copia pisa a la otra
 function releer() { try { if (localStorage.getItem(LLAVE) !== crudo) { leer(); ponSunat(); if (PARTES.some(x => x[0] === ahora.v)) repintar(); } } catch (e) { /* queda lo que ya estaba */ } }
 addEventListener("storage", e => { if (e.key === LLAVE) releer(); });
@@ -341,7 +430,7 @@ function repartir(r) { // el porcentaje queda grabado en la anotación: si luego
   const p = servicio(r.servicio).pct;
   if (!p) r.persona = DUENA;
   r.pct = r.persona === DUENA ? 100 : p;
-  r.ayudante = r.persona === DUENA ? 0 : r2(r.precio * p / 100);
+  r.ayudante = r.persona === DUENA ? 0 : r2((r.precio + (r.adelanto || 0)) * p / 100); // el adelanto ya cobrado también cuenta para su parte
 }
 
 // ---------- marca y dibujos ----------
@@ -380,6 +469,7 @@ const DIBUJOS = {
   billete: D_(`<rect x="5" y="13" width="38" height="22" rx="4"/><circle cx="24" cy="24" r="5.5" ${RE}/><path d="M12 20v8M36 20v8"/>`),
   celular: D_(`<rect x="13" y="4" width="22" height="40" rx="5"/><path ${AC} stroke-width="3.6" d="M18.5 23l4 4 7-8"/><path d="M22 38.5h4"/>`),
   hoja: D_(`<rect x="8" y="6" width="32" height="36" rx="4"/><path d="M8 17h32M8 29h32M20 17v25"/><path ${AC} stroke-width="4" d="M26 23h8"/>`),
+  calendario: D_(`<rect fill="var(--bg)" x="8" y="11" width="32" height="29" rx="6"/><path d="M8 20h32M16 7v7M32 7v7"/><path ${AC} stroke-width="4" d="M18 30l4.5 4.5 8-8.5"/>`),
   dia: D_(`<circle cx="24" cy="24" r="17"/><path ${AC} stroke-width="3.6" d="M24 14v10l7 5"/>`),
   otro: D_(`<g ${RE}><circle cx="11" cy="24" r="4.5"/><circle cx="24" cy="24" r="4.5"/><circle cx="37" cy="24" r="4.5"/></g>`)
 };
@@ -407,10 +497,10 @@ let bloqueo = 0, salto = null, instalar = null, nueva = false;
 const quieto = matchMedia("(prefers-reduced-motion: reduce)");
 const PARTES = [["inicio", "Servicios", D_('<circle cx="12" cy="36" r="6"/><path d="M16 31L36 8M32 31L12 8"/><circle cx="36" cy="36" r="6"/>'), "#D0147B"], ["gastos", "Gastos", DIBUJOS.bolso, "#33577B"], ["midia", "Mi día", DIBUJOS.dia, "#1B1220"]];
 const lugarDe = v => PARTES.findIndex(x => x[0] === v);
-const GASTO = new Set(["sunat", "sunatDia", "gastos", "queGasto", "listoGasto", "detalleGasto", "borrarGasto"]), DIA = new Set(["midia", "lista", "contar", "contado", "diferencia", "pagos", "mas", "conexion", "conectar"]);
+const GASTO = new Set(["fijos", "fijoNuevo", "fijoDia", "limite", "sunat", "sunatDia", "gastos", "queGasto", "listoGasto", "detalleGasto", "borrarGasto"]), DIA = new Set(["midia", "lista", "contar", "contado", "diferencia", "pagos", "mas", "sonidos", "sonido", "conexion", "conectar"]);
 const COLOR = { servicio: "#D0147B", gasto: "#33577B", dia: "#1B1220" };
 // En qué tramo de la cabellera está cada pantalla: 1 son las puntas y 3 lo más cerca del rostro
-const TRAMO = { servicio: 1, quien: 2, precio: 3, gastos: 1, queGasto: 2, midia: 1, contar: 2, contado: 3, diferencia: 3, pagos: 3 };
+const TRAMO = { servicio: 1, quien: 2, precio: 3, citas: 1, citaDatos: 2, citaAdelanto: 3, gastos: 1, queGasto: 2, midia: 1, contar: 2, contado: 3, diferencia: 3, pagos: 3 };
 let ahora = { v: "inicio", p: {} };
 // La flecha del celular: debajo de todo está siempre el inicio, y desde ahí sale de la aplicación.
 // Lo que ya se terminó de anotar se quita del historial para no volver a pasar por ahí.
@@ -418,7 +508,7 @@ const ruta = { n: 0, cola: null }; // n: cuántas pantallas hay sobre el inicio.
 const hist = f => { if (ruta.cola) ruta.cola.push(f); else f(); };
 function soltar() { const q = ruta.cola; if (!q) return; ruta.cola = null; q.forEach(hist); if (!ruta.cola && nueva && !ruta.n && ahora.v === "inicio") location.reload(); }
 function retroceder(k) { if (k <= 0) return; ruta.n -= k; hist(() => { const mia = ruta.cola = []; history.go(-k); setTimeout(() => { if (ruta.cola === mia) soltar(); }, 900); }); }
-const FIN = new Set(["listo", "listoGasto", "cerrado"]), DESDE_CERO = new Set(["inicio", "gastos", "midia", "listo", "listoGasto"]);
+const FIN = new Set(["listo", "listoGasto", "cerrado", "citaLista"]), DESDE_CERO = new Set(["inicio", "gastos", "midia", "listo", "listoGasto", "citaLista"]);
 function ir(v, p = {}, reemplazar = false, dir = "", limpio = false) {
   if (limpio || DESDE_CERO.has(v) || (FIN.has(ahora.v) && ["servicio", "queGasto", "precio", "lista"].includes(v))) { retroceder(ruta.n); reemplazar = false; }
   if (v !== "inicio") { if (!reemplazar) ruta.n++; const s = { v, p, n: ruta.n }; hist(() => history[reemplazar ? "replaceState" : "pushState"](s, "")); }
@@ -426,7 +516,7 @@ function ir(v, p = {}, reemplazar = false, dir = "", limpio = false) {
 }
 function volverA(o) { retroceder(ruta.n - o.n); pintar(o.v, o.p, "volver"); bloqueo = Date.now() + 300; } // a una pantalla que sigue debajo
 addEventListener("popstate", e => { if (ruta.cola) return soltar(); const s = e.state || { v: "inicio", p: {}, n: 0 }; ruta.n = s.n || 0; if (sinDatos(s.v)) return ACC.inicio(); pintar(s.v, s.p, "volver"); });
-const sinDatos = v => ["quien", "precio", "pago", "nota", "cuando"].includes(v) && !B || !VISTAS[v];
+const sinDatos = v => ["quien", "precio", "pago", "nota", "cuando"].includes(v) && !B || ["citaDatos", "citaAdelanto"].includes(v) && !(B && B.agenda && B.servicio) || ["sonidos", "sonido"].includes(v) && !puedeSonar() || v === "fijoDia" && !(B && B.fijo) || !VISTAS[v];
 let pasoAntes = 0;
 function pintar(v, p, dir = "") {
   if (sinDatos(v)) { v = "inicio"; p = {}; }
@@ -434,7 +524,7 @@ function pintar(v, p, dir = "") {
   ahora = { v, p };
   const g = GASTO.has(v) || (B && B.gasto && ["precio", "pago", "nota", "cuando"].includes(v)), tema = g ? "gasto" : DIA.has(v) ? "dia" : "servicio", n = lugarDe(v);
   app.dataset.dir = dir; marco.dataset.tema = tema; marco.toggleAttribute("data-nav", n >= 0);
-  app.className = v === "precio" || v === "contado" ? "monta" : ""; app.innerHTML = VISTAS[v](p);
+  app.className = ["precio", "contado", "citaAdelanto"].includes(v) ? "monta" : ""; app.innerHTML = VISTAS[v](p);
   if (n >= 0) { const m = document.getElementById("marca"); m.style.transform = `translateX(${n * 100}%)`; m.firstChild.style.backgroundColor = PARTES[n][3];
     document.querySelectorAll("#barra button").forEach((b, i) => i === n ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")); }
   const tono = app.querySelector(".portada") ? "#FFFFFF" : COLOR[tema]; document.querySelector('meta[name="theme-color"]').content = tono; if (APP) APP.color(tono);
@@ -478,7 +568,8 @@ const fila = (a, b, m, cls = "") => `<div class="fila"><span>${a}${b ? `<small>$
 
 const TODO = () => [...D.regs, ...D.gastos, ...D.cierres];
 const malos = () => TODO().filter(x => x.malo);
-const pendientes = () => TODO().filter(x => !x.enviado && !x.malo).length + D.nuevas.length;
+const citasPorEnviar = () => D.conCitas ? D.citas.filter(x => !x.enviado && !x.malo).length : 0; // con un código anterior en la hoja, las citas se quedan en el celular
+const pendientes = () => TODO().filter(x => !x.enviado && !x.malo).length + D.nuevas.length + citasPorEnviar();
 let fallo = "", causa = "";
 function estado() {
   const n = pendientes();
@@ -495,7 +586,7 @@ function refrescarEstado() {
   const e = document.getElementById("estado"); if (e) e.outerHTML = pastilla();
   const n = document.getElementById("nota"); if (n) n.outerHTML = notaGuardado();
 }
-const preguntaMonto = () => B.cuota ? "¿Cuánto pagaste?" : B.gasto ? "¿Cuánto costó?" : "¿Cuánto cobraste?";
+const preguntaMonto = () => B.agenda ? "¿Cuánto te adelantó?" : B.cita && B.adelanto ? "¿Cuánto te pagó ahora?" : B.cuota || B.fijoId ? "¿Cuánto pagaste?" : B.gasto ? "¿Cuánto costó?" : "¿Cuánto cobraste?";
 const verMonto = () => monto ? sol(+monto) : "S/ 0";
 const caja = () => `<div class="caja ${monto ? "" : "vacia"}" id="monto" aria-live="polite">${verMonto()}</div>`;
 const teclado = () => `<div class="teclas">${["1", "2", "3", "4", "5", "6", "7", "8", "9", ".50", "0"].map(k => btn("", "tecla", k, `data-k="${k}"`)).join("")}${btn("texto", "tecla", "Borrar", 'data-k="x"')}</div>`;
@@ -510,16 +601,24 @@ function semana() { // siete mechones que crecen con lo cobrado; hoy es el últi
     return btn(i === 6 ? "hoy" : "", "verDia", `<svg viewBox="0 0 40 100" preserveAspectRatio="none" style="height:${h.toFixed(0)}px;--n:${i}${v[i] ? "" : ";fill:#C9D1DA"}" aria-hidden="true"><path d="M5 0H35C40 30 28 44 33 68C35 82 27 94 20 100C18 88 8 80 11 62C15 42 1 30 5 0Z"/></svg><span>${Math.round(v[i])}</span><small>${d}</small>`, `data-f="${x}" aria-label="${esc(dia(x))}: ${sol(v[i])}"`); }).join("")}</div><p class="tenue" style="margin-top:8px">Toca un día para ver lo anotado.</p></div>`;
 }
 
+function avisoCita(l) { // una sola tarjeta: lo que más apura
+  const r = l.find(tocaRecordar), p = l.find(pasada), s = l.find(c => !pasada(c) && faltaDias(c.fecha) <= 1), nota = (t, b) => `<div class="nota espera centro">${t}<div style="height:10px"></div>${b}</div>`, ver = (c, t) => btn("segundo", "verCita", t, `data-id="${esc(c.id)}" style="background:#fff"`);
+  if (r) return nota(`${esc(r.nombre)} viene ${diaCita(r.fecha)} a las ${horaBonita(r.hora)}`, botonWa(r, "rec", "Enviar recordatorio", "principal"));
+  if (p) return nota(`¿Ya atendiste a ${esc(p.nombre)}? Su cita era ${diaCita(p.fecha)} a las ${horaBonita(p.hora)}`, ver(p, "Ver la cita"));
+  return s ? nota(`${esc(s.nombre)} viene ${diaCita(s.fecha)} a las ${horaBonita(s.hora)} ${esc(s.servicio)}${s.precio ? `, falta cobrar ${sol(saldo(s))}` : ""}.`, ver(s, "Ver la cita")) : "";
+}
+
 const VISTAS = {
   inicio() {
     const f = hoy(), c = cuentas(f), ult = D.regs.filter(r => !r.anulado && r.fecha === f).slice(-3).reverse();
-    const dias = new Set([...D.regs, ...D.gastos].filter(r => !r.anulado && r.fecha < f && r.fecha >= mover(f, -7)).map(r => r.fecha)), olvido = [...dias].filter(x => !cerrado(x)).sort().pop(), toca = tocaSunat();
+    const dias = new Set([...D.regs, ...D.gastos].filter(r => !r.anulado && r.fecha < f && r.fecha >= mover(f, -7)).map(r => r.fecha)), olvido = [...dias].filter(x => !cerrado(x)).sort().pop(), pagos = porPagar().filter(x => x.n <= ANTES), pg = pagos[0], citas = porAtender();
     return `<div class="arriba">${MARCA}${pastilla()}</div>
       ${danado ? '<p class="nota error">No pude leer lo guardado antes en este celular. Avisa a quien te ayuda con la hoja antes de seguir.</p>' : ""}
-      <div class="portada"><div><h1>Hola, ${DUENA}</h1><p class="total" id="total" data-k="s${f}" data-t="${c.total}">${sol(c.total)}</p><p>cobrados hoy${c.n ? " en " + cuantos(c.n) : ""}</p></div></div>
+      <div class="portada"><div><h1>Hola, ${DUENA}</h1><p class="total" id="total" data-k="s${f}" data-t="${c.total}">${sol(c.total)}</p><p>cobrados hoy${c.n ? " en " + cuantosDe(c) : ""}</p></div></div>
       ${btn("principal enorme", "anotar", TIJERA + "Anotar servicio")}
+      ${avisoCita(citas)}${btn("segundo", "citas", citas.length ? `Citas (${citas.length})` : "Citas")}
       ${olvido ? `<div class="nota espera centro">Te faltó cerrar ${esc(dia(olvido))}.<div style="height:10px"></div>${btn("segundo", "cerrar", "Cerrar ese día", `data-f="${olvido}" style="background:#fff"`)}</div>` : ""}
-      ${toca ? `<div class="nota ${faltan(toca) < 0 ? "error" : "espera"} centro">${frase(faltan(toca))}.${faltan(toca) < 0 ? ` Te tocaba ${elDia(vence(toca))}.` : ""}<div style="height:10px"></div><div class="dos">${btn("segundo", "sunatPagado", "Ya pagué", 'style="background:#fff;color:var(--cabello)"')}${btn("segundo", "sunat", "Pagar", 'style="background:#33577B;color:#fff"')}</div></div>` : ""}
+      ${pg ? `<div class="nota ${pg.n < 0 ? "error" : "espera"} centro">${esc(frasePago(pg))}.${pg.n < 0 ? ` Te tocaba ${elDia(pg.f)}.` : ""}${pagos.length > 1 ? ` También: ${esc(pagos.slice(1).map(x => x.nombre).join(", "))}.` : ""}<div style="height:10px"></div><div class="dos">${btn("segundo", pg.sunat ? "sunatPagado" : "fijoPagado", "Ya pagué", `data-id="${pg.id || ""}" style="background:#fff;color:var(--cabello)"`)}${pagos.length > 1 || !pg.sunat ? btn("segundo", "fijos", "Ver pagos", 'style="background:#33577B;color:#fff"') : btn("segundo", "sunat", "Pagar", 'style="background:#33577B;color:#fff"')}</div></div>` : ""}
       ${instalar ? btn("segundo", "instalar", "Poner en la pantalla del celular") : ""}
       ${APP && D.regs.length && APP.hora() >= 0 && !APP.permiso() ? `<div class="nota centro">¿Te aviso en la noche si falta cerrar el día?<div style="height:10px"></div><div class="dos">${btn("segundo", "sinAviso", "No", 'style="background:#fff"')}${btn("segundo", "permitirAviso", "Avísame", 'style="background:#fff;color:#D0147B"')}</div></div>` : ""}
       ${ult.length ? `<div><p class="tenue">Lo último. Toca para corregir.</p><div class="lista">${ult.map(filaReg).join("")}</div></div>` : D.regs.length ? "" : '<p class="tenue centro">Cuando termines un servicio, toca el botón. Son tres toques.</p>'}`;
@@ -528,17 +627,102 @@ const VISTAS = {
     const f = hoy(), c = cuentas(f), l = D.gastos.filter(g => !g.anulado), mes = suma(l.filter(g => g.fecha.slice(0, 7) === f.slice(0, 7)), g => g.monto), ult = l.slice().sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora)).slice(-4).reverse();
     return `<div class="tope"><h1 style="font-size:22px">Gastaste hoy</h1><p class="total" id="total" data-k="g${f}" data-t="${c.gastos}">${sol(c.gastos)}</p><p class="tenue">${sol(mes)} en todo el mes</p></div>
       ${btn("principal", "anotarGasto", "Anotar gasto")}
-      <button type="button" class="fila" data-act="sunat"><i class="gris">${DIBUJOS.recibo}</i><span>Pago a SUNAT<small${faltan(cuota()) < 0 ? ' class="rojo"' : ""}>${faltan(cuota()) < 0 ? "Te tocaba " : "Te toca "}${elDia(vence(cuota()))}</small></span>${ico("M9 5l7 7-7 7", "#33577B", 24)}</button>
+      ${(pf => `<button type="button" class="fila" data-act="fijos"><i class="gris">${DIBUJOS.recibo}</i><span>Pagos del mes<small${pf && pf.n < 0 ? ' class="rojo"' : ""}>${pf ? `${esc(pf.nombre)}: ${pf.n < 0 ? "te tocaba " : ""}${elDia(pf.f)}` : "Alquiler, luz, agua, SUNAT"}</small></span>${ico("M9 5l7 7-7 7", "#33577B", 24)}</button>`)(porPagar()[0])}
       ${ult.length ? `<div><p class="tenue">Lo último. Toca para corregir.</p><div class="lista">${ult.map(filaGasto).join("")}</div></div>` : '<p class="tenue centro">Anota aquí lo que compras o pagas para el salón: tintes, alquiler, luz. El pago a tus ayudantes no va aquí, ya se descuenta solo.</p>'}`;
   },
   midia() {
-    const f = hoy(), c = cuentas(f), z = cerrado(f), hay = c.n || c.ng, debe = suma(debidos(), r => r.ayudante);
+    const f = hoy(), c = cuentas(f), z = cerrado(f), hay = c.n || c.ng, debe = suma(debidos(), r => r.ayudante), lim = limite(f.slice(0, 7));
     const p = [["Te queda", c.queda, "#1B7547"], ["Ayudantes", c.ayud, "#1B1220"], ["Gastos", c.gastos, "#33577B"]];
-    return `<div class="tope"><div class="arriba" style="flex-wrap:nowrap"><p class="tenue">${mayus(aFecha(f).toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "long" }).replace(",", ""))}</p>${btn("estado", "mas", "Ajustes", 'style="background:rgb(255 255 255 / .2)"')}</div><h1 style="font-size:22px">${c.queda < 0 ? "Hoy salió más de lo que entró" : "Te queda hoy"}</h1><p class="total" id="total" data-k="q${f}" data-t="${Math.abs(c.queda)}">${sol(Math.abs(c.queda))}</p><p class="tenue">${hay ? `de ${sol(c.total)} cobrados en ${cuantos(c.n)}` : "Todavía no anotaste nada"}</p></div>
+    return `<div class="tope"><div class="arriba" style="flex-wrap:nowrap"><p class="tenue">${mayus(aFecha(f).toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "long" }).replace(",", ""))}</p>${btn("estado", "mas", "Ajustes", 'style="background:rgb(255 255 255 / .2)"')}</div><h1 style="font-size:22px">${c.queda < 0 ? "Hoy salió más de lo que entró" : "Te queda hoy"}</h1><p class="total" id="total" data-k="q${f}" data-t="${Math.abs(c.queda)}">${sol(Math.abs(c.queda))}</p><p class="tenue">${hay ? `de ${sol(c.total)} cobrados en ${cuantosDe(c)}` : "Todavía no anotaste nada"}</p></div>
       ${hay ? `<div>${c.total && c.queda > 0 ? `<div class="reparto" aria-hidden="true">${p.filter(x => x[1] > 0).map(x => `<span style="flex:${x[1]};background:${x[2]}"></span>`).join("")}</div>` : ""}<div class="partes">${p.slice(c.queda < 0 ? 1 : 0).map(x => `<div style="--c:${x[2]}"><span>${x[0]}</span><b>${sol(x[1])}</b></div>`).join("")}</div></div>` : ""}
+      ${lim.avisa ? `<div class="nota ${lim.avisa === 3 ? "error" : "espera"}"><b style="font-weight:900">Llevas ${soles(lim.v)} en ${nombreMes(f)}.</b><br>${fraseLimite(lim)}<div style="height:10px"></div>${btn("segundo", "limite", "Ver mi límite", 'style="background:#fff;color:var(--cabello)"')}</div>` : ""}
       ${hay ? btn("principal", "cerrar", z ? "Ver el día cerrado" : "Cerrar el día", `data-f="${f}"`) : ""}
       ${debe ? btn("segundo", "pagosSolo", `Pagar a ayudantes: ${sol(debe)}`) : ""}
       ${semana()}`;
+  },
+  // ---------- citas ----------
+  citas() {
+    const l = porAtender(), atras = l.filter(pasada), sig = l.filter(c => !pasada(c)), grupos = new Map();
+    sig.forEach(c => { const n = faltaDias(c.fecha), k = n === 0 ? "Hoy" : n === 1 ? "Mañana" : n < 7 ? "Esta semana" : mayus(nombreMes(c.fecha)) + (c.fecha.slice(0, 4) === hoy().slice(0, 4) ? "" : " " + c.fecha.slice(0, 4)); grupos.set(k, [...(grupos.get(k) || []), c]); });
+    const g = (t, x) => `<div><p class="tenue">${t}</p><div class="lista">${x.map(filaCita).join("")}</div></div>`, vistas = D.citas.filter(c => c.estado !== "pendiente").sort((a, b) => cuandoT(b).localeCompare(cuandoT(a))).slice(0, 5);
+    return tope("Inicio", "Tus citas") + btn("principal", "nuevaCita", "Nueva cita") + (atras.length ? g("¿Ya las atendiste?", atras) : "") + [...grupos].map(x => g(...x)).join("")
+      + (l.length ? "" : '<p class="tenue centro">No tienes citas pendientes. Anota aquí a quien reserve.</p>') + (vistas.length ? g("Anteriores", vistas) : "")
+      + (D.url && !D.conCitas ? '<p class="nota">Las citas están guardadas solo en este celular. Para verlas también en la hoja, falta poner el código nuevo.</p>' : "")
+      + (APP && l.length && !puedeCitas() ? '<p class="nota espera">Para que suene el recordatorio, instala la aplicación nueva (1.3).</p>' : APP && l.length && !APP.permiso() ? btn("segundo", "permitirAviso", "Permitir avisos") : "");
+  },
+  citaDatos() {
+    const o = !!B.id, trato = B.trato || (/varón|niño/.test(B.servicio) ? "o" : "a"), ch = (v, t) => btn("", "trato", t, `data-v="${v}" aria-pressed="${trato === v}"`);
+    return tope(`<span class="elegido">${dibujo(B.servicio)}<span>${esc(B.servicio)}<small>${o ? "Cambiar la cita" : "Nueva cita"}</small></span></span>`, "¿Quién y cuándo?", { paso: o ? 0 : .66 })
+      + `<form data-form="cita" novalidate><div><label for="cnom">Nombre</label><input id="cnom" maxlength="30" autocomplete="off" autocapitalize="words" enterkeyhint="next" value="${esc(B.nombre || "")}"></div>
+      <div class="rapidos trato" role="group" aria-label="Es clienta o cliente">${ch("a", "Clienta")}${ch("o", "Cliente")}</div>
+      <div><label for="ccel">Celular, para escribirle</label><input id="ccel" type="tel" inputmode="numeric" maxlength="16" autocomplete="off" placeholder="9 números" value="${esc(B.cel || "")}"></div>
+      <div class="dos"><div><label for="cdia">Día</label><input id="cdia" type="date" min="${hoy()}" value="${B.fecha || ""}"></div><div><label for="chor">Hora</label><input id="chor" type="time" value="${B.hora || ""}"></div></div>
+      <div><label for="cpre">Precio, si ya lo sabes</label><input id="cpre" inputmode="decimal" maxlength="8" autocomplete="off" placeholder="S/" value="${B.precio || ""}"></div>
+      <p id="err" class="nota error" role="alert" hidden></p><button class="principal">${o ? "Guardar" : "Seguir"}</button></form>`;
+  },
+  citaAdelanto() {
+    return tope(`<span class="elegido">${dibujo(B.servicio)}<span>${esc(B.nombre)}<small>${mayus(diaCita(B.fecha).replace(/^el (\S{3})\S* (\d+) de (\S{3}).*/, "$1 $2 $3"))}, ${horaBonita(B.hora)}</small></span></span>`, '<span id="pregunta">¿Cuánto te adelantó?</span>', { paso: 1, mas: caja() }).replace("<h1>", '<h1 style="font-size:23px">')
+      + `<div class="rapidos">${btn("", "citaGuarda", "No dejó adelanto", 'data-p=""')}</div>` + teclado() + `<div class="resto"></div><p class="centro como">${B.precio ? `De ${sol(B.precio)}. ` : ""}¿Cómo te lo dio?</p><div class="cobro" style="margin-top:-8px">${btn("", "citaGuarda", EFECTIVO + "Efectivo", 'data-p="Efectivo"')}${btn("", "citaGuarda", YAPE + "Yape", 'data-p="Yape"')}</div>`;
+  },
+  citaLista(p) {
+    const c = cita(p.id);
+    return `<div class="portada" style="margin-top:0"><div><h1 class="hecho">${VISTO}Cita anotada</h1><p style="font-size:26px;font-weight:900;line-height:1.15">${mayus(diaCita(c.fecha).replace(/^el /, ""))}</p><p style="font-size:21px">${horaBonita(c.hora)}</p></div>${BRILLOS}</div>
+      <div class="fila" style="font-size:21px">${dibujo(c.servicio)}<span>${esc(c.nombre)}<small>${esc(c.servicio)}${c.adelanto ? `<br>Adelantó ${sol(c.adelanto)}` : ""}</small></span>${c.precio ? `<span class="monto">${sol(saldo(c))}<small>falta</small></span>` : ""}</div>
+      <div class="resto"></div>${c.cel ? botonWa(c, "conf", c.conf ? "Enviar otra vez" : "Enviar confirmación", "principal") + '<p class="centro tenue" style="font-size:16px">Se abre WhatsApp con el mensaje escrito. Solo toca enviar.</p>' : '<p class="nota centro">No pusiste celular, así que no hay a quién escribirle.</p>'}
+      <div class="dos">${btn("segundo", "citas", "Ver mis citas")}${btn("segundo", "inicio", "Volver al inicio")}</div>`;
+  },
+  cita(p) {
+    const c = cita(p.id), id = `data-id="${esc(c.id)}"`, f = (i, a, b, m, k = "") => `<div class="fila">${i}<span>${a}<small>${b}</small></span><span class="monto ${k}">${m}</span></div>`, viva = c.estado === "pendiente";
+    const men = [c.conf && "confirmación", c.rec && "recordatorio", c.res && "pedido de reseña"].filter(Boolean);
+    return tope("Cita", esc(c.nombre), { sub: `${mayus(diaCita(c.fecha).replace(/^el /, ""))}, ${horaBonita(c.hora)}` })
+      + (c.malo ? '<p class="nota error">La hoja no aceptó esta cita. Toca «Cambiar» y revisa los datos.</p>' : "")
+      + `<div class="lista">${f(dibujo(c.servicio), esc(c.servicio), c.precio ? "Precio acordado" : "Sin precio todavía", c.precio ? sol(c.precio) : "")}${c.adelanto ? f(`<i class="pelo">${c.pagoAd === "Yape" ? YAPE : EFECTIVO}</i>`, "Adelantó", conQue(c.pagoAd), sol(c.adelanto)) : ""}${c.precio && viva ? f(`<i class="corte">${EFECTIVO}</i>`, "Falta cobrar", "El día de la cita", sol(saldo(c)), "rosa") : ""}</div>`
+      + (viva ? (tocaRecordar(c) ? botonWa(c, "rec", "Enviar recordatorio", "principal") + btn("segundo", "atendida", "Ya vino, cobrar", id) : btn("principal", "atendida", "Ya vino, cobrar", id)
+          + (!c.cel ? "" : !c.conf && !pasada(c) ? botonWa(c, "conf", "Enviar confirmación") : pasada(c) ? botonWa(c, "", "Escribirle por WhatsApp") : botonWa(c, "rec", c.rec ? "Recordarle otra vez" : "Recordarle ahora")))
+        : `<p class="nota ${c.estado === "atendida" ? "ok" : ""} centro">${c.estado === "atendida" ? "Ya vino." : "Canceló o no vino."}</p>` + (c.estado === "atendida" && c.cel && (c.res || !yaOpino(c.cel)) ? botonWa(c, "res", c.res ? "Pedir reseña otra vez" : "Pedir reseña", c.res ? "segundo" : "principal") : ""))
+      + (men.length ? `<p class="tenue centro" style="font-size:16px">Ya le enviaste: ${men.join(" y ").replace(/ y (?=.* y )/, ", ")}.</p>` : "")
+      + `<div class="resto"></div>${viva ? `<div class="dos">${btn("segundo", "cambiaCita", "Cambiar", id)}${btn("segundo mal", "preguntaCancelar", "Canceló", id)}</div>` : btn("segundo", "citas", "Ver mis citas")}`;
+  },
+  cancelar(p) {
+    const c = cita(p.id), id = `data-id="${esc(c.id)}"`;
+    return tope("Cita", c.adelanto ? `¿Le devolviste los ${sol(c.adelanto)}?` : `¿${esc(c.nombre)} canceló o no vino?`, { sub: c.adelanto ? "Es el adelanto que te dejó." : "La cita saldrá de tus pendientes." }) + `<div class="resto"></div>`
+      + (c.adelanto ? btn("principal", "cancela", "Sí, se lo devolví", `${id} data-d="1"`) + btn("segundo", "cancela", "No, me quedé con eso", `${id} data-d="0"`) + btn("segundo", "atras", "La cita sigue") : btn("principal", "atras", "No, la cita sigue") + btn("segundo mal", "cancela", "Sí, quitarla", `${id} data-d="0"`));
+  },
+  sonidos() {
+    return tope("Ajustes", "Sonidos de los avisos", { sub: "Cada aviso suena distinto, para que sepas cuál es sin mirar." }) + `<div class="lista">${AVISOS.map(([t, n, d, i]) => `<button type="button" class="fila" data-act="sonido" data-t="${t}"><i class="gris">${DIBUJOS[i]}</i><span>${n}<small>${d}</small><small><b>${sonidoDe(t)[1]}</b></small></span>${ico("M9 5l7 7-7 7", "#33577B", 24)}</button>`).join("")}</div>
+      <p class="tenue" style="font-size:16px">¿No suenan? Sube el volumen de notificaciones y revisa que el celular no esté en silencio.</p><div class="resto"></div>${btn("principal", "atras", "Listo")}`;
+  },
+  sonido(p) {
+    const a = AVISOS.find(x => x[0] === p.t) || AVISOS[0], s = sonidoDe(a[0])[0];
+    return tope("Sonidos", a[1], { sub: "Toca uno para escucharlo. El último que toques se queda." }) + `<div class="lista" role="group" aria-label="Sonidos">${SONIDOS.map(([k, n, d]) => `<button type="button" class="fila sono" data-act="ponSonido" data-t="${a[0]}" data-k="${k}" aria-pressed="${k === s}"><i>${k === s ? ico(CHECK, "#fff", 26, 4) : ico("M8 5v14l11-7z", "currentColor", 26)}</i><span>${n}<small>${d}</small></span></button>`).join("")}</div>
+      <div class="resto"></div>${APP.permiso() ? btn("segundo", "sonidoPrueba", "Enviar un aviso de prueba", `data-t="${a[0]}"`) : btn("segundo", "permitirAviso", "Permitir avisos")}${btn("principal", "atras", "Listo")}`;
+  },
+  // ---------- pagos fijos ----------
+  fijos() {
+    const mes = hoy().slice(0, 7), l = porPagar(), toca = x => x.f.slice(0, 7) <= mes || x.n <= ANTES, debe = l.filter(toca), ya = l.filter(x => !toca(x));
+    const cuando = x => x.n < 0 ? "Te tocaba " + elDia(x.f) : x.n === 0 ? "Hoy" : x.n === 1 ? "Mañana, " + elDia(x.f).slice(3) : mayus(elDia(x.f));
+    const f = x => { const p = x.sunat ? null : fijo(x.id); return `<div class="fila"><button type="button" class="fila" style="flex:1;min-width:0;padding:0" data-act="${x.sunat ? "sunat" : "fijoEdita"}" data-id="${x.id || ""}"><i class="gris">${DIBUJOS[x.sunat ? "recibo" : dibujoF(p)]}</i><span>${esc(x.nombre)}<small${x.n < 0 ? ' class="rojo"' : x.n <= ANTES ? ' style="color:#8A5A00;font-weight:800"' : ""}>${cuando(x)}${x.monto ? ", " + sol(x.monto) : ""}</small></span></button>`; };
+    return tope("Gastos", "Pagos del mes", { sub: debe.length ? `Te ${debe.length === 1 ? "falta 1" : "faltan " + debe.length} de ${l.length}` : l.length ? "Estás al día" : "" })
+      + (debe.length ? `<div class="lista">${debe.map(x => f(x) + btn("chico", x.sunat ? "sunatPagado" : "fijoPagado", "Ya pagué", `data-id="${x.id || ""}"`) + "</div>").join("")}</div>` : "")
+      + (ya.length ? `<div><p class="tenue">Lo que sigue</p><div class="lista">${ya.map(x => f(x) + ico("M9 5l7 7-7 7", "#33577B", 24) + "</div>").join("")}</div></div>` : "")
+      + (D.sunat.avisar ? "" : btn("segundo", "sunat", "Pago a SUNAT, sin aviso")) + `<div class="resto"></div>${btn("principal", "fijoNuevo", "Agregar otro pago")}`;
+  },
+  fijoNuevo() {
+    return tope("Pagos del mes", "¿Qué pagas cada mes?") + `<div class="burbujas">${FIJOS.filter(x => x[0] === "Otro" || !D.fijos.some(p => p.nombre === x[0])).map(([n, d], i) => btn("burbuja", "fijoElige", `<i class="gris">${DIBUJOS[d]}</i><span>${n}</span>`, `data-n="${n}" style="--n:${i}"`)).join("")}</div>`;
+  },
+  fijoDia() {
+    const p = B.fijo, otro = p.otro;
+    return tope(`<span class="elegido"><i class="gris">${DIBUJOS[dibujoF(p)]}</i><span>${esc(p.nombre || "Otro")}<small>${p.id ? "Cambiar" : "Nuevo pago"}</small></span></span>`, "¿Qué día pagas?", { sub: "Te aviso desde dos días antes, hasta que lo pagues." })
+      + `<div class="paso-dia">${btn("", "fijoMueve", "−", 'data-n="-1" aria-label="Un día antes"')}<p aria-live="polite"><b id="fdia">${p.dia}</b>de cada mes</p>${btn("", "fijoMueve", "+", 'data-n="1" aria-label="Un día después"')}</div>
+      <form data-form="fijo" novalidate>${otro ? `<div><label for="fnom">¿Qué es?</label><input id="fnom" maxlength="24" autocomplete="off" enterkeyhint="next" value="${esc(p.nombre || "")}"></div>` : ""}<div><label for="fmon">¿Cuánto pagas?</label><input id="fmon" inputmode="decimal" maxlength="8" autocomplete="off" placeholder="S/" value="${p.monto || ""}"><p class="tenue" style="font-size:16px;margin-top:8px">Si cambia cada mes, como la luz, déjalo vacío.</p></div>
+      <p id="err" class="nota error" role="alert" hidden></p><button class="principal">Guardar</button></form>${p.id ? btn("segundo mal", "fijoQuita", "Ya no lo pago", `data-id="${esc(p.id)}"`) : ""}`;
+  },
+  limite() {
+    const m = hoy().slice(0, 7), l = limite(m), pc = Math.min(100, l.v / TOPES[1] * 100), f = (t, s, x) => `<div class="fila"><i class="gris">${DIBUJOS[x ? "recibo" : "otro"]}</i><span>${t}<small>${s}</small></span>${x ? `<span class="monto azul">${x}</span>` : ""}</div>`;
+    return tope("Mi día", "Tu mes para SUNAT", { sub: mayus(nombreMes(m, true)) }) + `<div><p class="tenue">Cobraste hasta hoy</p><p class="total" style="color:#33577B">${soles(l.ventas)}</p><div class="tope-rus" role="img" aria-label="${soles(l.v)} de S/ 8,000"><b style="right:${(100 - pc).toFixed(1)}%"></b><u></u></div><div class="marcas"><span>S/ 5,000</span><span>S/ 8,000</span></div></div>
+      <p class="nota ${l.avisa === 3 ? "error" : l.avisa ? "espera" : ""}">${fraseLimite(l)}</p>
+      <div class="lista">${f("Hasta S/ 5,000", l.v <= TOPES[0] ? "Así vas ahora" : "Cuota más baja", "S/ 20")}${f("Hasta S/ 8,000", l.v > TOPES[0] && l.v <= TOPES[1] ? "Así vas ahora" : "Cuota más alta", "S/ 50")}${f("Más de S/ 8,000", "Pregunta a SUNAT: podrías tener que cambiar de régimen")}</div>
+      <p class="tenue" style="font-size:16px">SUNAT también mira lo que compras${l.compras ? `: anotaste ${soles(l.compras)} en productos y herramientas` : ""}. En todo el año el tope es S/ 96,000.</p>`;
   },
   // ---------- SUNAT ----------
   sunat() {
@@ -547,7 +731,7 @@ const VISTAS = {
     const enlace = (cls, u, t) => `<a class="${cls}" href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`;
     return tope("SUNAT", "Pago de " + nombreMes(m), { sub: `${mayus(elDia(vence(m)).replace(/^el /, ""))}. ${cuando}.` })
       + `${enlace("principal", SUNAT_PAGAR, "Pagar en SUNAT")}<ol class="pasos"><li>Escribe tu RUC, tu usuario y tu Clave SOL.</li><li>Busca «Pago y presentación de otras declaraciones» y toca «Nuevo RUS 1611».</li>
-      <li>Pon el periodo <b>${nombreMes(antes, true)}</b>, lo que vendiste y lo que compraste ese mes.${ventas ? ` Aquí anotaste ${sol(ventas)} cobrados.` : ""}</li><li>Toca «Agregar a bandeja» y luego «Presentar / Pagar». Con «Tarjeta» también sale Yape.</li></ol>
+      <li>Pon el periodo <b>${nombreMes(antes, true)}</b>, lo que vendiste y lo que compraste ese mes.${ventas ? ` Aquí anotaste ${soles(ventas)} cobrados${limite(antes).cuota ? `: te tocaría la cuota de S/ ${limite(antes).cuota}` : ""}.` : ""}</li><li>Toca «Agregar a bandeja» y luego «Presentar / Pagar». Con «Tarjeta» también sale Yape.</li></ol>
       ${btn("principal", "sunatPagado", "Ya pagué", 'style="background:var(--bien)"')}
       ${enlace("segundo", SUNAT_PORTADA, "No abrió. Entrar por la portada")}
       ${APP && D.sunat.avisar && !APP.permiso() ? btn("segundo", "permitirAviso", "Permitir avisos") : ""}${btn("segundo", "sunatDia", D.sunat.avisar ? `Aviso: el ${D.sunat.dia} de cada mes` : "Avisos apagados")}`;
@@ -563,7 +747,7 @@ const VISTAS = {
   // ---------- anotar ----------
   servicio(p) {
     const l = p.todos ? D.servicios : D.servicios.slice(0, 8), masS = !p.todos && D.servicios.length > 8, f = B && B.fecha && !B.id && B.fecha !== hoy();
-    return tope(B && B.id ? "Corregir" : f ? ("De " + esc(dia(B.fecha))).replace("De el ", "Del ") : "Paso 1", "¿Qué servicio fue?", { paso: B && B.id ? 0 : .33 }) + `<div class="burbujas">${l.map((s, i) => btn("burbuja" + (/\S{12}/.test(s.nombre) ? " larga" : ""), "elegir", `${dibujo(s.nombre)}<span>${esc(s.nombre)}</span>${s.precio ? `<small>${sol(s.precio)}</small>` : ""}`, `data-n="${esc(s.nombre)}" style="--n:${Math.min(i, 9)}"`)).join("")}${masS ? btn("burbuja", "todos", `<i class="pelo">${DIBUJOS.otro}</i><span>Ver más</span>`, 'style="--n:8"') : ""}</div>`;
+    return tope(B && B.id ? "Corregir" : B && B.agenda ? "Nueva cita" : f ? ("De " + esc(dia(B.fecha))).replace("De el ", "Del ") : "Paso 1", B && B.agenda ? "¿Qué se va a hacer?" : "¿Qué servicio fue?", { paso: B && B.id ? 0 : .33 }) + `<div class="burbujas">${l.map((s, i) => btn("burbuja" + (/\S{12}/.test(s.nombre) ? " larga" : ""), "elegir", `${dibujo(s.nombre)}<span>${esc(s.nombre)}</span>${s.precio ? `<small>${sol(s.precio)}</small>` : ""}`, `data-n="${esc(s.nombre)}" style="--n:${Math.min(i, 9)}"`)).join("")}${masS ? btn("burbuja", "todos", `<i class="pelo">${DIBUJOS.otro}</i><span>Ver más</span>`, 'style="--n:8"') : ""}</div>`;
   },
   quien() {
     return tope(elegido(), "¿Quién lo hizo?", { paso: B.id ? 0 : .66 }) + `<div class="gente">${btn("burbuja yo", "persona", `<i class="jefa">${CARA}</i><span>Yo, ${DUENA}</span>`, `data-n="${DUENA}"`)}${D.ayudantes.map((a, i) => btn("burbuja", "persona", `${avatar(a)}<span>${esc(a)}</span>`, `data-n="${esc(a)}" style="--n:${i + 1}"`)).join("")}</div>
@@ -573,30 +757,30 @@ const VISTAS = {
     return tope(B && B.id ? "Corregir" : "Paso 1", "¿En qué gastaste?", { paso: B && B.id ? 0 : .5 }) + `<div class="burbujas">${GASTOS.map(([n, t, d], i) => btn("burbuja" + (/\S{12}/.test(t) ? " larga" : ""), "tipoGasto", `<i class="gris">${DIBUJOS[d]}</i><span>${t}</span>`, `data-n="${n}" style="--n:${i}"`)).join("")}</div>`;
   },
   precio() { // el botón que guarda también dice cómo le pagaron: no es un paso más y no se puede saltar
-    const hab = B.cuota ? [20, 50] : B.gasto ? habituales(D.gastos, B.tipo) : servicio(B.servicio).precio ? [] : habituales(D.regs, B.servicio);
+    const hab = B.cita && B.adelanto ? [] : B.cuota ? [20, 50] : B.gasto ? habituales(D.gastos, B.tipo) : servicio(B.servicio).precio ? [] : habituales(D.regs, B.servicio);
     return tope(elegido(), `<span id="pregunta">${preguntaMonto()}</span>`, { paso: B.id ? 0 : 1, mas: caja() }).replace("<h1>", '<h1 style="font-size:23px">')
-      + (hab.length ? `<div class="rapidos" role="group" aria-label="Montos de otras veces">${hab.map(x => btn("", "rapido", sol(x), `data-m="${x}"`)).join("")}</div>` : "") + teclado() + `<div class="resto"></div>`
+      + (B.cita && B.adelanto && !B.id ? `<p class="centro tenue">Ya te había adelantado ${sol(B.adelanto)}.</p>` : "") + (hab.length ? `<div class="rapidos" role="group" aria-label="Montos de otras veces">${hab.map(x => btn("", "rapido", sol(x), `data-m="${x}"`)).join("")}</div>` : "") + teclado() + `<div class="resto"></div>`
       + (B.id ? btn("principal", "guardar", "Guardar") : `<p class="centro como">${B.gasto ? "¿Con qué pagaste?" : "¿Cómo te pagó?"}</p><div class="cobro${B.gasto ? " tres" : ""}" style="margin-top:-8px">${btn("", "guardar", EFECTIVO + "Efectivo", 'data-p="Efectivo"')}${btn("", "guardar", YAPE + "Yape", 'data-p="Yape"')}${B.gasto ? btn("", "guardar", DIBUJOS.bolso + "Otro dinero", 'data-p="Aparte"') : ""}</div>`);
   },
   listo(p) {
-    const r = reg(p.id), f = r.fecha, c = cuentas(f), pasado = f !== hoy();
+    const r = reg(p.id), f = r.fecha, c = cuentas(f), pasado = f !== hoy(), cr = r.cita && cita(r.cita), ci = cr && cr.cel && (cr.res || !yaOpino(cr.cel)) ? cr : null;
     return `<div class="portada" style="margin-top:0"><div><h1 class="hecho">${VISTO}Anotado</h1><p class="total" id="total" data-k="s${f}" data-t="${c.total}">${sol(c.total)}</p><p>cobrados ${esc(dia(f))}</p></div>${BRILLOS}</div>
       <div class="fila" style="font-size:21px">${dibujo(r.servicio)}<span>${esc(r.servicio)}<small>${r.ayudante ? `A ${esc(r.persona)} le tocan ${sol(r.ayudante)}` : "Lo hiciste tú"}<br>${conQue(r.pago)}</small></span><span class="monto">${sol(r.precio)}</span></div>
-      ${notaGuardado()}<div class="resto"></div>${btn("principal", "anotar", pasado ? "Anotar otro de ese día" : "Anotar otro", pasado ? `data-f="${f}"` : "")}
-      ${r.servicio === "Otro" && !r.nota ? btn("segundo", "cambiaNota", "Escribir qué fue", `data-id="${r.id}"`) : btn("segundo", "repetir", `Repetir ${esc(r.servicio)}${r.ayudante ? " con " + esc(r.persona) : ""}`, `data-id="${r.id}"`)}
+      ${notaGuardado()}<div class="resto"></div>${ci ? botonWa(ci, "res", ci.res ? "Pedir reseña otra vez" : "Pedir reseña", "principal") : ""}${btn(ci ? "segundo" : "principal", "anotar", pasado ? "Anotar otro de ese día" : "Anotar otro", pasado ? `data-f="${f}"` : "")}
+      ${ci ? "" : r.servicio === "Otro" && !r.nota ? btn("segundo", "cambiaNota", "Escribir qué fue", `data-id="${r.id}"`) : btn("segundo", "repetir", `Repetir ${esc(r.servicio)}${r.ayudante ? " con " + esc(r.persona) : ""}`, `data-id="${r.id}"`)}
       <div class="dos">${btn("segundo", "detalle", "Corregir", `data-id="${r.id}"`)}${pasado ? btn("segundo", "verDia", "Ver ese día", `data-f="${f}"`) : btn("segundo", "inicio", "Volver al inicio")}</div>`;
   },
   listoGasto(p) {
     const g = gasto(p.id), f = g.fecha, c = cuentas(f), pasado = f !== hoy();
     return `<div class="portada" style="margin-top:0"><div><h1 class="hecho">${VISTO}Gasto anotado</h1><p class="total" id="total" data-k="g${f}" data-t="${c.gastos}">${sol(c.gastos)}</p><p>gastados ${esc(dia(f))}</p></div>${BRILLOS}</div>
-      <div class="fila" style="font-size:21px">${iconoG(g)}<span>${esc(tituloG(g))}<small>${conQue(g.de)}${esSunat(g) && D.sunat.avisar ? `. Te aviso otra vez ${elDia(mover(vence(cuota()), -ANTES))}` : g.nota ? "<br>" + esc(g.nota) : ""}</small></span><span class="monto azul">${sol(g.monto)}</span></div>
+      <div class="fila" style="font-size:21px">${iconoG(g)}<span>${esc(tituloG(g))}<small>${conQue(g.de)}${esSunat(g) && D.sunat.avisar ? `. Te aviso otra vez ${elDia(mover(vence(cuota()), -ANTES))}` : g.fijo && fijo(g.fijo) ? `. Te aviso otra vez ${elDia(mover(venceFijo(fijo(g.fijo), cuotaFijo(fijo(g.fijo))), -ANTES))}` : g.nota ? "<br>" + esc(g.nota) : ""}</small></span><span class="monto azul">${sol(g.monto)}</span></div>
       ${notaGuardado()}<div class="resto"></div>${btn("principal", "inicio", "Volver al inicio", 'style="background:#D0147B"')}
       ${g.tipo === "Otro gasto" && !g.nota ? btn("segundo", "notaGasto", "Escribir qué fue", `data-id="${g.id}"`) : ""}<div class="dos">${btn("segundo", "detalleGasto", "Corregir", `data-id="${g.id}"`)}${btn("segundo", "anotarGasto", "Otro gasto", pasado ? `data-f="${f}"` : "")}</div>`;
   },
   // ---------- corregir ----------
   detalle(p) {
     const r = reg(p.id), id = `data-id="${esc(r.id)}"`, f = (t, v, a, b = "Cambiar") => `<div class="fila"><span><small>${t}</small>${v}</span>${a ? btn("chico", a, b, id) : ""}</div>`;
-    return tope("Corregir", "¿Qué está mal?") + (r.malo ? '<p class="nota error">La hoja no aceptó esta anotación. Corrige el dato o bórrala.</p>' : "") + `<div class="lista">${f("Servicio", esc(r.servicio), "cambiaServicio")}${f("Lo hizo", esc(r.persona), servicio(r.servicio).pct ? "cambiaQuien" : "")}${f("Cobraste", sol(r.precio), "cambiaPrecio")}${f("Te pagó", conQue(r.pago), "cambiaPago")}${f("Cuándo", mayus(esc(dia(r.fecha))) + (r.hora ? ", " + r.hora : ""), "cambiaDia")}${f("Nota", r.nota ? esc(r.nota) : "Sin nota", "cambiaNota", r.nota ? "Cambiar" : "Escribir")}</div>
+    return tope("Corregir", "¿Qué está mal?") + (r.malo ? '<p class="nota error">La hoja no aceptó esta anotación. Corrige el dato o bórrala.</p>' : "") + `<div class="lista">${f("Servicio", esc(r.servicio), "cambiaServicio")}${f("Lo hizo", esc(r.persona), servicio(r.servicio).pct && !esAdelanto(r) ? "cambiaQuien" : "")}${f("Cobraste", sol(r.precio), "cambiaPrecio")}${f("Te pagó", conQue(r.pago), "cambiaPago")}${f("Cuándo", mayus(esc(dia(r.fecha))) + (r.hora ? ", " + r.hora : ""), "cambiaDia")}${f("Nota", r.nota ? esc(r.nota) : "Sin nota", "cambiaNota", r.nota ? "Cambiar" : "Escribir")}</div>
       ${r.pagado && r.ayudante ? `<p class="nota espera">Ya le pagaste a ${esc(r.persona)} por este servicio. Si lo cambias, revisa ese pago.</p>` : ""}
       <div class="resto"></div>${btn("principal", "inicio", "Está bien así")}${btn("segundo mal", "preguntaBorrar", "Borrar esta anotación", id)}`;
   },
@@ -666,15 +850,16 @@ const VISTAS = {
   cerrado(p) {
     const c = cuentas(p.f), z = D.cierres.find(x => x.fecha === p.f), debe = suma(debidos(), r => r.ayudante);
     return `<div class="portada" style="margin-top:0"><div><h1 class="hecho">${VISTO}Día cerrado</h1><p class="total">${sol(Math.abs(c.queda))}</p><p>${c.queda < 0 ? "salieron de más " : "te quedan "}${p.f === hoy() ? "hoy" : "de " + esc(dia(p.f))}</p></div>${BRILLOS}</div>
-      <div class="lista">${fila("Cobraste", cuantos(c.n), sol(c.total))}${c.ayud ? fila("Para ayudantes", "", sol(c.ayud)) : ""}${c.gastos ? fila("Gastos", "", sol(c.gastos), "azul") : ""}${z && z.diferencia ? fila(z.diferencia > 0 ? "Dinero de más" : "Dinero que faltó", "", sol(Math.abs(z.diferencia)), z.diferencia < 0 ? "rojo" : "") : ""}</div>
+      <div class="lista">${fila("Cobraste", cuantosDe(c), sol(c.total))}${c.ayud ? fila("Para ayudantes", "", sol(c.ayud)) : ""}${c.gastos ? fila("Gastos", "", sol(c.gastos), "azul") : ""}${z && z.diferencia ? fila(z.diferencia > 0 ? "Dinero de más" : "Dinero que faltó", "", sol(Math.abs(z.diferencia)), z.diferencia < 0 ? "rojo" : "") : ""}</div>
       ${debe ? `<p class="nota espera">Todavía debes ${sol(debe)} a tus ayudantes.</p>` : ""}${notaGuardado()}<div class="resto"></div>${btn("principal", "inicio", "Volver al inicio")}
       <p class="centro tenue">Si llega otra clienta, puedes seguir anotando y cerrar otra vez.</p><div class="piso" aria-hidden="true"><div></div></div>`;
   },
   // ---------- ajustes ----------
   mas() {
     const h = APP ? APP.hora() : -1;
-    return tope("Mi día", "Ajustes") + `${btn("segundo", "ayudantes", "Ayudantes")}${btn("segundo", "sunatDia", "Aviso de SUNAT")}${VISTA ? "" : btn("segundo", "conexion", "Conexión con la hoja")}
+    return tope("Mi día", "Ajustes") + `${btn("segundo", "ayudantes", "Ayudantes")}<div class="dos">${btn("segundo", "sunatDia", "Aviso de SUNAT")}${btn("segundo", "limite", "Límite de SUNAT")}</div>${VISTA ? "" : btn("segundo", "conexion", "Conexión con la hoja")}
       ${APP ? `<div><h2>Aviso en la noche</h2><p class="tenue">Te recuerda cerrar el día si anotaste algo y no lo cerraste.</p><div class="rapidos" style="margin-top:10px" role="group" aria-label="Hora del aviso">${[[19, "7:00"], [20, "8:00"], [21, "9:00"], [22, "10:00"], [-1, "No avisar"]].map(([x, t]) => btn("", "ponHora", t, `data-h="${x}" aria-pressed="${x === h}"${x === h ? ' style="background:var(--cabello);color:#fff"' : ""}`)).join("")}</div>${h < 0 ? "" : APP.permiso() ? btn("segundo", "probarAviso", "Ver un aviso de prueba", 'style="margin-top:12px"') : `<p class="nota espera" style="margin-top:12px">Los avisos están apagados en este celular.</p>${btn("segundo", "permitirAviso", "Permitir avisos", 'style="margin-top:12px"')}`}</div>` : ""}
+      ${puedeSonar() ? btn("segundo", "sonidos", "Sonidos de los avisos") : APP ? '<p class="nota espera">Para que cada aviso tenga su sonido, instala la aplicación nueva (1.3).</p>' : ""}
       ${instalar ? btn("segundo", "instalar", "Poner en la pantalla del celular") : ""}${navigator.standalone === false ? '<p class="nota">Para tener el ícono: toca Compartir y luego «Agregar a inicio».</p>' : ""}
       <div class="resto"></div>${VISTA ? '<p class="tenue centro">Vista previa: guarda solo en este navegador. La versión publicada en GitHub es la que se conecta con la hoja.</p>' : `<p class="tenue centro">Versión ${EDICION}${D.ultimo ? ". Último envío: " + new Date(D.ultimo).toLocaleString("es-PE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : ""}</p>`}`;
   },
@@ -693,6 +878,7 @@ const VISTAS = {
     return tope("Conexión", "Pega el enlace", { sub: "Sale en la hoja de Google, en el menú «Registro del salón»." }) + `<form data-form="conectar"><label for="enl">Enlace de conexión</label><input id="enl" data-foco autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done"><p id="err" class="nota error" hidden style="margin-top:12px"></p><div style="height:14px"></div><button class="principal">Conectar</button></form>`;
   }
 };
+const filaCita = c => `<button type="button" class="fila" data-act="verCita" data-id="${esc(c.id)}">${dibujo(c.servicio)}<span>${esc(c.nombre)}<small>${esc(c.servicio)}, ${faltaDias(c.fecha) === 0 || faltaDias(c.fecha) === 1 ? "" : esc(diaCita(c.fecha).replace(/^el /, "")) + ", "}${horaBonita(c.hora)}</small></span>${c.estado === "atendida" ? `<span class="verde" style="font-weight:800">Vino</span>` : c.estado === "cancelada" ? `<span class="tenue">Canceló</span>` : c.precio ? `<span class="monto">${sol(saldo(c))}<small>falta</small></span>` : ""}</button>`;
 const filaReg = r => `<button type="button" class="fila" data-act="detalle" data-id="${esc(r.id)}">${dibujo(r.servicio)}<span>${esc(r.servicio)}<small>${[r.hora, esc(r.persona), porYape(r.pago) && "Yape", r.nota && esc(r.nota)].filter(Boolean).join(", ")}</small></span><span class="monto">${sol(r.precio)}</span></button>`;
 const filaGasto = g => `<button type="button" class="fila" data-act="detalleGasto" data-id="${esc(g.id)}">${iconoG(g)}<span>${esc(tituloG(g))}<small>${[g.fecha === hoy() ? g.hora : mayus(esc(dia(g.fecha)).replace(/^el /, "")), g.nota && esc(esSunat(g) ? g.nota.slice(14) : g.nota)].filter(Boolean).join(", ")}</small></span><span class="monto azul">− ${sol(g.monto)}</span></button>`;
 
@@ -701,7 +887,7 @@ const sinEspacio = () => { app.insertAdjacentHTML("afterbegin", '<p class="nota 
 const vibra = () => { if (navigator.vibrate) navigator.vibrate(35); };
 function aPrecio(v) { monto = v ? String(v) : ""; if (/\.5$/.test(monto)) monto += "0"; fresco = true; ir("precio"); }
 function corregir(cambio) { // aplica un cambio puntual a una anotación o un gasto que ya existe
-  const g = B.gasto, x = g ? gasto(B.id) : reg(B.id), antes = JSON.stringify(x); Object.assign(x, cambio); if (!g) repartir(x); tocar(x);
+  const g = B.gasto, x = g ? gasto(B.id) : reg(B.id), antes = JSON.stringify(x); Object.assign(x, cambio); if (!g) { repartir(x); sincronizar(x); } tocar(x);
   if (!guardar()) { Object.assign(x, JSON.parse(antes)); return sinEspacio(); }
   const o = B.origen; B = null; enviar(); volverA(o);
 }
@@ -719,6 +905,41 @@ function faltaMonto() { // un botón apagado no explica nada; este dice qué fal
   if (!quieto.matches) c.animate([0, -9, 8, -5, 3, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 300, easing: "ease-out" });
 }
 const ACC = {
+  citas: () => { B = null; ir("citas", {}, false, "", FIN.has(ahora.v) || ahora.v === "cita"); },
+  verCita: d => ir("cita", { id: d.id }),
+  nuevaCita: () => { B = { agenda: 1 }; ir("servicio"); },
+  trato: d => { B.trato = d.v; app.querySelectorAll(".trato button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === d.v)); },
+  citaGuarda: d => {
+    const a = d.p ? r2(+monto) : 0, q = document.getElementById("pregunta"); if (!B) return;
+    if (d.p && !(a > 0)) { faltaMonto(); q.textContent = "Primero pon cuánto"; return; }
+    if (B.precio && a > B.precio) { faltaMonto(); q.textContent = `Es más que ${sol(B.precio)}`; return; }
+    const c = { id: nuevoId(), nombre: B.nombre, cel: B.cel, trato: B.trato, servicio: B.servicio, fecha: B.fecha, hora: B.hora, precio: B.precio || 0, adelanto: a, pagoAd: a ? d.p : "", estado: "pendiente", hecha: ahoraT() };
+    if (a) { const r = { id: nuevoId(), fecha: hoy(), hora: horaYa(), servicio: c.servicio, persona: DUENA, precio: a, pago: d.p, pagado: false, pct: 100, ayudante: 0, nota: "Adelanto de " + c.nombre, cita: c.id }; tocar(r); D.regs.push(r); c.regAd = r.id; }
+    tocar(c); D.citas.push(c); if (!guardar()) { D.citas.pop(); if (a) D.regs.pop(); return sinEspacio(); }
+    B = null; vibra(); ir("citaLista", { id: c.id }); enviar();
+  },
+  wa: d => { const c = cita(d.id); if (!c || !d.m) return; c[d.m] = ahoraT(); tocar(c); guardar(); if (d.m === "rec" && puedeCitas()) APP.quitar("recordar-" + c.id); enviar(); setTimeout(() => { if (["cita", "citaLista", "inicio", "listo"].includes(ahora.v)) repintar(); }, 700); },
+  atendida: d => { const c = cita(d.id), s = servicio(c.servicio); B = { servicio: c.servicio, cita: c.id, adelanto: c.adelanto }; if (s.pct) return ir("quien"); B.persona = DUENA; aPrecio(saldo(c) || (c.adelanto ? 0 : s.precio)); },
+  cambiaCita: d => { B = { ...cita(d.id), agenda: 1, origen: { ...ahora, n: ruta.n } }; ir("citaDatos"); },
+  preguntaCancelar: d => ir("cancelar", { id: d.id }),
+  cancela: d => {
+    const c = cita(d.id), r = reg(c.regAd), antes = JSON.stringify(c), rAntes = r && JSON.stringify(r); let g = null;
+    if (d.d === "1") { // si fue hoy, el adelanto se quita; si fue otro día, la devolución sale de lo de hoy
+      if (r && r.fecha === hoy()) { r.anulado = true; tocar(r); } else { g = { id: nuevoId(), fecha: hoy(), hora: horaYa(), tipo: "Otro gasto", monto: c.adelanto, de: c.pagoAd || "Efectivo", nota: "Devolución a " + c.nombre }; tocar(g); D.gastos.push(g); }
+      c.devuelto = c.adelanto;
+    }
+    c.estado = "cancelada"; tocar(c); if (!guardar()) { Object.assign(c, JSON.parse(antes)); delete c.devuelto; if (r) { r.anulado = false; Object.assign(r, JSON.parse(rAntes)); } if (g) D.gastos.pop(); return sinEspacio(); }
+    if (puedeCitas()) APP.quitar("recordar-" + c.id); enviar(); ir("citas", {}, false, "volver", true);
+  },
+  sonidos: () => ir("sonidos"), sonido: d => ir("sonido", { t: d.t }), ponSonido: d => { APP.ponerSonidoDe(d.t, d.k); repintar(); },
+  sonidoPrueba: d => d.t === "cierre" ? ACC.probarAviso() : d.t === "pagos" ? ACC.sunatPrueba() : APP.mostrar([ahoraT(), "citas", "Mañana tienes 2 citas", "Así se verá el aviso. Este es de prueba.", "", ""].join("\t")),
+  fijos: () => { B = null; ir("fijos"); }, limite: () => ir("limite"),
+  fijoNuevo: () => ir("fijoNuevo"),
+  fijoElige: d => { B = { fijo: { nombre: d.n === "Otro" ? "" : d.n, otro: d.n === "Otro", dia: 5, monto: 0 } }; ir("fijoDia"); },
+  fijoEdita: d => { const p = fijo(d.id); B = { fijo: { ...p, otro: !FIJOS.some(x => x[0] === p.nombre) } }; ir("fijoDia"); },
+  fijoMueve: d => { const v = B.fijo.dia + +d.n; if (v < 1 || v > 31) return; B.fijo.dia = v; document.getElementById("fdia").textContent = v; },
+  fijoQuita: d => { const i = D.fijos.findIndex(x => x.id === d.id), [p] = D.fijos.splice(i, 1); if (!guardar()) { D.fijos.splice(i, 0, p); return sinEspacio(); } B = null; volverA({ v: "fijos", p: {}, n: ruta.n - 1 }); },
+  fijoPagado: d => { const p = fijo(d.id), m = cuotaFijo(p); B = { gasto: 1, tipo: (FIJOS.find(x => x[0] === p.nombre) || FIJOS[4])[2], nota: notaFijo(p, m), fijoId: p.id, mes: m }; aPrecio(p.monto || null); },
   atras: () => ruta.n > 0 ? history.back() : ir("inicio"),
   inicio: () => { B = null; ir("inicio"); },
   parte: d => { B = null; if (d.v !== ahora.v) ir(d.v, {}, false, lugarDe(ahora.v) > lugarDe(d.v) ? "volver" : "ir"); },
@@ -728,9 +949,9 @@ const ACC = {
   anotarGasto: d => { B = d.f ? { gasto: 1, fecha: d.f } : { gasto: 1 }; ir("queGasto"); },
   tipoGasto: d => { B = B && B.gasto ? B : { gasto: 1 }; if (B.id) return corregir({ tipo: d.n }); B.tipo = d.n; aPrecio(null); },
   todos: () => ir("servicio", { todos: 1 }, true),
-  elegir: d => { B = B && !B.gasto ? B : {}; if (B.id) return corregir({ servicio: d.n });
+  elegir: d => { B = B && !B.gasto ? B : {}; if (B.agenda) { B.servicio = d.n; B.precio = servicio(d.n).precio || 0; return ir("citaDatos"); } if (B.id) return corregir({ servicio: d.n });
     B.servicio = d.n; delete B.persona; const s = servicio(d.n); if (s.pct) return ir("quien"); B.persona = DUENA; aPrecio(s.precio); },
-  persona: d => { if (B.id) return corregir({ persona: d.n }); B.persona = d.n; aPrecio(servicio(B.servicio).precio); },
+  persona: d => { if (B.id) return corregir({ persona: d.n }); B.persona = d.n; const ct = B.cita && cita(B.cita); aPrecio(ct && (saldo(ct) || ct.adelanto) ? saldo(ct) : servicio(B.servicio).precio); },
   agregar: () => ir("ayudante"),
   ayudantes: () => { B = null; ir("ayudante", { solo: 1 }); },
   tecla: d => {
@@ -741,11 +962,13 @@ const ACC = {
   },
   rapido: d => { monto = String(d.m); if (/\.5$/.test(monto)) monto += "0"; fresco = true; ponMonto(); },
   guardar: d => {
-    if (!B) return; if (!(+monto > 0)) return faltaMonto();
+    if (!B) return; if (!(+monto > 0) && !(B.cita && B.adelanto && !B.id)) return faltaMonto(); // si ya pagó todo por adelantado, puede ser cero
     const v = r2(+monto), g = B.gasto; if (B.id) return corregir(g ? { monto: v } : { precio: v });
     const f = B.fecha || hoy(), base = { id: nuevoId(), fecha: f, hora: f === hoy() ? horaYa() : "" }, l = g ? D.gastos : D.regs;
-    const x = g ? { ...base, tipo: B.tipo, monto: v, de: d.p, ...(B.cuota ? { nota: notaSunat(B.cuota) } : {}) } : { ...base, servicio: B.servicio, persona: B.persona, precio: v, pago: d.p, pagado: false };
-    const q = g && B.cuota; if (!g) repartir(x); tocar(x); l.push(x); if (q) D.sunat.pagos[q] = x.id; if (!guardar()) { l.pop(); if (q) delete D.sunat.pagos[q]; return sinEspacio(); }
+    const x = g ? { ...base, tipo: B.tipo, monto: v, de: d.p, ...(B.cuota ? { nota: notaSunat(B.cuota) } : B.fijoId ? { nota: B.nota, fijo: B.fijoId } : {}) } : { ...base, servicio: B.servicio, persona: B.persona, precio: v, pago: d.p, pagado: false, ...(B.cita ? { cita: B.cita, adelanto: B.adelanto || 0, nota: "Cita de " + cita(B.cita).nombre } : {}) };
+    const q = g && B.cuota; if (!g) repartir(x); tocar(x); l.push(x); if (q) D.sunat.pagos[q] = x.id;
+    const pf = g && B.fijoId && fijo(B.fijoId), mf = B.mes, ct = !g && B.cita && cita(B.cita); if (pf) pf.hechos[mf] = x.id; if (ct) { ct.estado = "atendida"; ct.regFin = x.id; tocar(ct); }
+    if (!guardar()) { l.pop(); if (q) delete D.sunat.pagos[q]; if (pf) delete pf.hechos[mf]; if (ct) { ct.estado = "pendiente"; delete ct.regFin; } return sinEspacio(); }
     B = null; vibra(); ir(g ? "listoGasto" : "listo", { id: x.id }); enviar(); refrescarEstado();
   },
   detalle: d => ir("detalle", { id: d.id }), detalleGasto: d => ir("detalleGasto", { id: d.id }),
@@ -754,7 +977,7 @@ const ACC = {
   ponPago: d => corregir(B.gasto ? { de: d.p } : { pago: d.p }),
   ponDia: d => corregir(d.f === B.fecha ? {} : { fecha: d.f, hora: d.f === hoy() ? horaYa() : "" }),
   preguntaBorrar: d => ir("borrar", { id: d.id }), preguntaBorrarGasto: d => ir("borrarGasto", { id: d.id }),
-  borrar: d => { const r = reg(d.id); r.anulado = true; tocar(r); if (!guardar()) { r.anulado = false; return sinEspacio(); } enviar(); ir("inicio"); },
+  borrar: d => { const r = reg(d.id); r.anulado = true; tocar(r); sincronizar(r); if (!guardar()) { r.anulado = false; return sinEspacio(); } enviar(); ir("inicio"); },
   borrarGasto: d => { const g = gasto(d.id); g.anulado = true; tocar(g); if (!guardar()) { g.anulado = false; return sinEspacio(); } enviar(); ir("gastos"); },
   verDia: d => ir("lista", { f: d.f }, ahora.v === "lista", ahora.v === "lista" && d.f < ahora.p.f ? "volver" : "ir"),
   cerrar: d => cerrado(d.f) ? ir("cerrado", { f: d.f }) : ir("contar", { f: d.f }),
@@ -788,9 +1011,27 @@ marco.addEventListener("click", e => {
   salto = null; if (["elegir", "persona", "tipoGasto"].includes(b.dataset.act)) salto = b.querySelector("i").getBoundingClientRect();
   ACC[b.dataset.act](b.dataset);
 });
+app.addEventListener("change", e => { // si ya vino antes, trae su celular
+  if (e.target.id !== "cnom") return; const n = e.target.value.trim(), v = D.citas.filter(c => c.cel && c.nombre.localeCompare(n, "es", { sensitivity: "base" }) === 0).pop(), t = document.getElementById("ccel"); if (v && !t.value) { t.value = v.cel; ACC.trato({ v: v.trato || "a" }); }
+});
 app.addEventListener("submit", e => {
   e.preventDefault(); const err = document.getElementById("err"), mal = t => { err.textContent = t; err.hidden = false; }, k = e.target.dataset.form;
   if (k === "nota") return corregir({ nota: document.getElementById("not").value.trim().replace(/\s+/g, " ") });
+  const val = id => document.getElementById(id).value.trim().replace(/\s+/g, " "), dinero = id => { const t = val(id).replace(/^s\/?\.?\s*/i, "").replace(",", "."); return t === "" ? 0 : /^\d+(\.\d{1,2})?$/.test(t) && +t < 1e5 ? r2(+t) : NaN; };
+  if (k === "cita") {
+    const cel = val("ccel").replace(/\D/g, "").replace(/^51(?=9\d{8}$)/, ""), x = { nombre: val("cnom"), cel, fecha: val("cdia"), hora: val("chor").slice(0, 5), precio: dinero("cpre"), trato: app.querySelector('.trato [aria-pressed="true"]').dataset.v };
+    if (!x.nombre) return mal("Escribe el nombre."); if (cel && !/^9\d{8}$/.test(cel)) return mal("El celular debe tener 9 números y empezar con 9."); if (!/^\d{4}-\d\d-\d\d$/.test(x.fecha)) return mal("Elige el día."); if (!/^\d\d:\d\d$/.test(x.hora)) return mal("Elige la hora.");
+    if (x.fecha + "T" + x.hora <= ahoraT()) return mal("Ese día y hora ya pasaron."); if (Number.isNaN(x.precio)) return mal("Escribe el precio solo con números."); if (B.id && x.precio && x.precio < B.adelanto) return mal(`Ya te adelantó ${sol(B.adelanto)}. El precio no puede ser menor.`);
+    Object.assign(B, x); if (!B.id) { monto = ""; fresco = false; return ir("citaAdelanto"); }
+    const c = cita(B.id), antes = JSON.stringify(c), movio = c.fecha !== x.fecha || c.hora !== x.hora; Object.assign(c, x); if (movio) { c.hecha = ahoraT(); delete c.conf; delete c.rec; } tocar(c);
+    if (!guardar()) { Object.assign(c, JSON.parse(antes)); return sinEspacio(); } const o = B.origen; B = null; enviar(); return volverA(o);
+  }
+  if (k === "fijo") {
+    const f = B.fijo, nombre = f.otro ? val("fnom") : f.nombre, m = dinero("fmon"); if (!nombre) return mal("Escribe qué pagas."); if (Number.isNaN(m)) return mal("Escribe el monto solo con números.");
+    if (D.fijos.some(p => p.id !== f.id && p.nombre.toLowerCase() === nombre.toLowerCase()) || /^sunat$/i.test(nombre)) return mal("Ese pago ya está en la lista.");
+    const antes = JSON.stringify(D.fijos), v = f.id && fijo(f.id); if (v) Object.assign(v, { nombre, dia: f.dia, monto: m }); else D.fijos.push({ id: nuevoId(), nombre, dia: f.dia, monto: m, desde: primeraCuota(f.dia), hechos: {} });
+    if (!guardar()) { D.fijos = JSON.parse(antes); return sinEspacio(); } if (APP && !APP.permiso()) APP.pedirPermiso(); B = null; return volverA({ v: "fijos", p: {}, n: ruta.n - (f.id ? 1 : 2) });
+  }
   if (k === "ayudante") {
     const n = document.getElementById("nom").value.trim().replace(/\s+/g, " "); if (!n) return mal("Escribe el nombre.");
     const igual = x => x.localeCompare(n, "es", { sensitivity: "base" }) === 0;
@@ -817,7 +1058,7 @@ function conectarCon(t) {
   try {
     const o = JSON.parse(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")));
     if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(o.u) || !o.k) return false;
-    if (D.url && D.url !== o.u) TODO().forEach(x => { x.enviado = false; });
+    if (D.url && D.url !== o.u) [...TODO(), ...D.citas].forEach(x => { x.enviado = false; });
     D.url = o.u; D.clave = String(o.k); fallo = causa = ""; return guardar();
   } catch (e) { return false; }
 }
@@ -835,31 +1076,32 @@ function enviar() {
   otra = false; return curso = tanda().catch(() => {}).then(() => { curso = null; refrescarEstado(); if (otra) setTimeout(enviar, 300); });
 }
 async function tanda() {
-  const falta = l => l.filter(x => !x.enviado && !x.malo), regs = falta(D.regs).slice(0, 100), gastos = falta(D.gastos).slice(0, 100), cierres = falta(D.cierres).slice(0, 50), nuevas = D.nuevas.slice();
-  const marca = new Map([...regs, ...gastos, ...cierres].map(x => [x.id, x.act]));
-  const r = await pedir({ registros: regs, gastos, cierres, ayudantes: nuevas });
+  const falta = l => l.filter(x => !x.enviado && !x.malo), regs = falta(D.regs).slice(0, 100), gastos = falta(D.gastos).slice(0, 100), cierres = falta(D.cierres).slice(0, 50), citas = falta(D.citas).slice(0, 100), nuevas = D.nuevas.slice();
+  const marca = new Map([...regs, ...gastos, ...cierres, ...citas].map(x => [x.id, x.act]));
+  const r = await pedir({ registros: regs, gastos, cierres, citas, ayudantes: nuevas });
   if (causa) { otra = false; fallo = { clave: "La conexión cambió. Tócame", preparar: "Falta preparar la hoja", viejo: "Actualiza el código", internet: "", red: "No llegó a la hoja. Reintentaré" }[causa] ?? "La hoja no respondió bien"; return; }
   fallo = ""; const no = new Set(r.malos || []);
-  TODO().forEach(x => { if (marca.has(x.id) && marca.get(x.id) === x.act) { if (no.has(x.id)) x.malo = true; else x.enviado = true; } }); // solo lo que no cambió mientras viajaba
+  D.conCitas = r.citasOk === true;
+  [...TODO(), ...(D.conCitas ? D.citas : [])].forEach(x => { if (marca.has(x.id) && marca.get(x.id) === x.act) { if (no.has(x.id)) x.malo = true; else x.enviado = true; } }); // solo lo que no cambió mientras viajaba
   D.nuevas = D.nuevas.filter(n => !nuevas.includes(n));
   if (Array.isArray(r.servicios) && r.servicios.length) D.servicios = r.servicios;
   if (Array.isArray(r.ayudantes)) D.ayudantes = [...new Set([...r.ayudantes, ...D.nuevas])];
   D.hoja = String(r.hoja || ""); D.ultimo = Date.now(); conex.hay = Number(r.hay) || 0;
-  guardar(); if (TODO().some(x => !x.enviado && !x.malo)) otra = true;
+  guardar(); if (TODO().some(x => !x.enviado && !x.malo) || citasPorEnviar()) otra = true;
 }
 const verConex = (e, t = "") => { conex.e = e; conex.t = t; if (ahora.v === "conexion") pintar("conexion", {}); };
 async function probar() { verConex("probando"); if (curso) await curso; await enviar(); verConex(causa ? "mal" : "ok"); }
 async function traer() { // vuelve a llenar un celular nuevo con lo que ya está en la hoja
   verConex("trayendo"); if (curso) await curso;
   const r = await pedir({ traer: mover(hoy(), -GUARDA_DIAS) }); if (causa || !r) return verConex("mal");
-  const tengo = new Set(TODO().map(x => x.id)), sumar = (l, n) => { const v = (n || []).filter(x => x.id && !tengo.has(x.id)).map(x => ({ ...x, act: Date.now(), enviado: true })); l.push(...v); l.sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora)); return v.filter(x => !x.anulado).length; };
-  const n = sumar(D.regs, r.registros), g = sumar(D.gastos, r.gastos); sumar(D.cierres, r.cierres);
+  const tengo = new Set([...TODO(), ...D.citas].map(x => x.id)), sumar = (l, n) => { const v = (n || []).filter(x => x.id && !tengo.has(x.id)).map(x => ({ ...x, act: Date.now(), enviado: true })); l.push(...v); l.sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora)); return v.filter(x => !x.anulado).length; };
+  const n = sumar(D.regs, r.registros), g = sumar(D.gastos, r.gastos); sumar(D.cierres, r.cierres); sumar(D.citas, r.citas);
   if (!guardar()) { leer(); ponSunat(); return verConex("mal"); }
   verConex("ok", n + g ? `Listo. Recuperaste ${cuantos(n)} y ${g === 1 ? "1 gasto" : g + " gastos"}.` : "Este celular ya tenía todo.");
 }
 addEventListener("online", enviar); addEventListener("offline", refrescarEstado);
 let diaVisto = hoy();
-document.addEventListener("visibilitychange", () => { if (document.hidden) return; releer(); enviar(); if (diaVisto !== hoy()) { diaVisto = hoy(); if (lugarDe(ahora.v) >= 0) repintar(); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden) return; releer(); enviar(); if (ahora.v === "inicio" || ahora.v === "citas") repintar(); if (diaVisto !== hoy()) { diaVisto = hoy(); if (lugarDe(ahora.v) >= 0) repintar(); } });
 setInterval(() => { if (pendientes()) enviar(); }, 60000);
 addEventListener("beforeinstallprompt", e => { e.preventDefault(); instalar = e; if (ahora.v === "inicio" || ahora.v === "mas") repintar(); });
 
@@ -867,8 +1109,11 @@ addEventListener("beforeinstallprompt", e => { e.preventDefault(); instalar = e;
 function abrirCierre(f) { // al tocar el aviso
   if (!/^\d{4}-\d{2}-\d{2}$/.test(f || "") || f > hoy()) f = hoy(); const c = cuentas(f); B = null; c.n || c.ng ? (cerrado(f) ? ir("cerrado", { f }, false, "", true) : ir("contar", { f }, false, "", true)) : ir("midia");
 }
-function abrirAviso(a) { B = null; if (a === "sunat") ir("sunat", {}, false, "", true); }
-function permisoListo() { if (lugarDe(ahora.v) >= 0 || ahora.v === "mas") repintar(); }
+function abrirAviso(a) {
+  B = null; const [k, id] = String(a).split("-"), c = id && cita(id); if (["sunat", "fijos", "citas"].includes(k)) return ir(k, {}, false, "", true);
+  if (!c) return; ir("cita", { id }, false, "", true); if (k === "recordar" && c.cel && c.estado === "pendiente" && !c.rec) { const u = enlaceWa(c, "rec"); ACC.wa({ id, m: "rec" }); location.href = u; } // la aplicación lo abre en WhatsApp
+}
+function permisoListo() { if (lugarDe(ahora.v) >= 0 || ["mas", "sonido", "citas"].includes(ahora.v)) repintar(); }
 
 // ---------- arranque ----------
 document.getElementById("barra").innerHTML = '<span id="marca" aria-hidden="true"><b></b></span>' + PARTES.map(([n, t, d, c]) => btn("", "parte", `<i>${d}</i>${t}`, `data-v="${n}" style="--c:${c}"`)).join("");
@@ -877,7 +1122,7 @@ const previo = history.state && history.state.n || 0; // al recargar a mitad de 
 history.replaceState({ v: "inicio", p: {}, n: 0 }, "", location.pathname); if (previo) { ruta.n = previo; retroceder(previo); }
 podar(); ponSunat(); if (!danado) guardar(); ahora = { v: "servicio", p: {} }; colocar(); void marco.offsetWidth; // la cabellera entra desde las puntas hasta el rostro
 pintar("inicio", {});
-if (enlace) { ir("conexion"); probar(); } else { if (atajo === "servicio") ACC.anotar({}); else if (atajo === "gasto") ACC.anotarGasto({}); else if (atajo === "cerrar") abrirCierre(parametros.get("f")); else if (atajo === "sunat") abrirAviso("sunat"); enviar(); }
+if (enlace) { ir("conexion"); probar(); } else { if (atajo === "servicio") ACC.anotar({}); else if (atajo === "gasto") ACC.anotarGasto({}); else if (atajo === "cerrar") abrirCierre(parametros.get("f")); else if (atajo) abrirAviso(atajo); enviar(); }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 document.addEventListener("visibilitychange", avisarApp);
 if (!VISTA && "serviceWorker" in navigator) {
